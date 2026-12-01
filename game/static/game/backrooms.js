@@ -30,7 +30,10 @@
   const TURN_SPEED = 2.5;   // rad / s
   const RADIUS = 0.22;      // player collision radius
   const FOV_PLANE = 0.66;
-  const ENTITY_SPEED = 0.8;
+  const ENTITY_SPEED = 1.6;  // tiles / s: slower than the player, so you can outrun it
+  const ENTITY_RADIUS = 0.2;
+  const CATCH_RANGE = 0.55;  // it catches you when its centre is this close to yours
+  const STUN_TIME = 2;       // seconds a pipe hit freezes it
   const ATTACK_TIME = 0.3;
   const ATTACK_RANGE = 1.7;
   const EXIT_REACH = RADIUS + 0.15;  // > RADIUS + the largest step (2.6 tiles/s x 0.05 s), so a stop short of the door still counts
@@ -51,7 +54,8 @@
     outcome = null;
     timeLeft = DEMO_SECONDS;
     player = { x: LEVEL.start.x, y: LEVEL.start.y, a: LEVEL.start.a };
-    ent = { x: LEVEL.entity.x, y: LEVEL.entity.y, alive: true, hitT: 0, deadT: 0 };
+    ent = { x: LEVEL.entity.x, y: LEVEL.entity.y, alive: true, hitT: 0, stunT: 0 };
+    trailFrom = -1;
     stats = { dist: 0, turned: 0, attacks: 0, hits: 0, touched: 0, tested: new Set() };
     held = new Set();
     attackT = 0; touchT = 0; msgT = 0; walkPhase = 0; flicker = 1; flickerT = 0;
@@ -79,9 +83,9 @@
     }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
   }
 
-  const HEADLINES = { escaped: 'ESCAPED', timeout: 'THE TAPE RAN OUT' };
+  const HEADLINES = { escaped: 'ESCAPED', caught: 'CAUGHT', timeout: 'THE TAPE RAN OUT' };
 
-  // outcome: 'escaped' (reached the exit door) or 'timeout' (the clock ran out)
+  // outcome: 'escaped' (reached the exit door), 'caught' (the entity got you) or 'timeout' (the clock ran out)
   function end(how) {
     state = 'over';
     outcome = how;
@@ -93,7 +97,7 @@
       (how === 'escaped' ? `Escaped in <b>${took}s</b> · ` : `Lost for <b>${took}s</b> · `) +
       `walked <b>${stats.dist.toFixed(1)}</b> tiles · ` +
       `${stats.attacks} attack${stats.attacks === 1 ? '' : 's'}, ${stats.hits} hit${stats.hits === 1 ? '' : 's'}` +
-      (ent.alive ? ' · the entity is still out there' : ' · <b>entity banished</b>');
+      (how === 'caught' ? ' · <b>it caught you</b>' : stats.hits ? ` · stunned it ${stats.hits} time${stats.hits === 1 ? '' : 's'}` : ' · it is still out there');
     ui.tested.textContent = 'Controls tested: ' + all.map((c) => KEY_LABELS[c] + (stats.tested.has(c) ? ' ✓' : ' ·')).join('  ');
     ui.end.hidden = false;
     saveRun().then((runId) => askRadio('ended', runId));
@@ -204,16 +208,15 @@
     if (attackT > 0) return;
     attackT = ATTACK_TIME;
     stats.attacks++;
-    if (!ent.alive) return;
     const dx = ent.x - player.x, dy = ent.y - player.y;
     let ang = Math.atan2(dy, dx) - player.a;
     ang = Math.atan2(Math.sin(ang), Math.cos(ang));
     if (Math.hypot(dx, dy) < ATTACK_RANGE && Math.abs(ang) < 0.45) {
+      if (ent.stunT > 0) { flash('it is already reeling'); return; }  // no stun-locking it
       stats.hits++;
-      ent.alive = false;
       ent.hitT = 0.2;
-      ent.deadT = 0.7;
-      flash('ENTITY BANISHED');
+      ent.stunT = STUN_TIME;
+      flash('STUNNED');
     } else {
       flash('miss');
     }
@@ -239,7 +242,7 @@
     attackT = Math.max(0, attackT - dt);
     touchT = Math.max(0, touchT - dt);
     ent.hitT = Math.max(0, ent.hitT - dt);
-    if (!ent.alive) ent.deadT = Math.max(0, ent.deadT - dt);
+    ent.stunT = Math.max(0, ent.stunT - dt);
     if (msgT > 0 && (msgT -= dt) <= 0) ui.msg.textContent = '';
 
     // fluorescent flicker
@@ -266,16 +269,69 @@
       if (touchingExit()) { end('escaped'); return; }
     }
 
-    if (ent.alive) {
-      const dx = player.x - ent.x, dy = player.y - ent.y, d = Math.hypot(dx, dy);
-      if (d > 0.6) {
-        tryMove(ent, (dx / d) * ENTITY_SPEED * dt, (dy / d) * ENTITY_SPEED * dt, 0.2);
-      } else if (touchT === 0) {
-        touchT = 0.5;
-        stats.touched++;
-        flash('IT TOUCHED YOU');
+    if (Math.hypot(player.x - ent.x, player.y - ent.y) < CATCH_RANGE) {
+      stats.touched++;
+      touchT = 0.8;
+      end('caught');
+      return;
+    }
+    if (ent.stunT === 0) {
+      const t = chaseTarget();
+      const dx = t.x - ent.x, dy = t.y - ent.y, d = Math.hypot(dx, dy);
+      if (d > 1e-3) {
+        const step = Math.min(d, ENTITY_SPEED * dt);
+        tryMove(ent, (dx / d) * step, (dy / d) * step, ENTITY_RADIUS);
       }
     }
+  }
+
+  // ---- the hunt: the entity follows the shortest path to you, around walls ----
+  // `trail` holds, for every open tile, how many steps it is from the player's tile
+  // (breadth-first search). It is rebuilt whenever the player steps onto a new tile.
+  const trail = new Int16Array(MW * MH);
+  let trailFrom = -1;
+  function updateTrail() {
+    const from = (player.y | 0) * MW + (player.x | 0);
+    if (from === trailFrom) return;
+    trailFrom = from;
+    trail.fill(-1);
+    trail[from] = 0;
+    const queue = [from];
+    for (let i = 0; i < queue.length; i++) {
+      const c = queue[i], cx = c % MW, cy = (c / MW) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, ny = cy + dy, n = ny * MW + nx;
+        if (!isWall(nx, ny) && trail[n] < 0) { trail[n] = trail[c] + 1; queue.push(n); }
+      }
+    }
+  }
+
+  // Can a body of the entity's size slide straight from a to b without touching a wall?
+  function clearLine(a, b) {
+    const d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(d * 4);
+    for (let i = 1; i <= n; i++) {
+      const x = a.x + ((b.x - a.x) * i) / n, y = a.y + ((b.y - a.y) * i) / n;
+      for (const [ox, oy] of [[0, 0], [ENTITY_RADIUS, ENTITY_RADIUS], [-ENTITY_RADIUS, ENTITY_RADIUS], [ENTITY_RADIUS, -ENTITY_RADIUS], [-ENTITY_RADIUS, -ENTITY_RADIUS]]) {
+        if (isWall(x + ox, y + oy)) return false;
+      }
+    }
+    return true;
+  }
+
+  // Where the entity heads next: straight at you if nothing is in the way,
+  // otherwise the centre of the neighbouring tile that is one step closer to you.
+  function chaseTarget() {
+    if (clearLine(ent, player)) return player;
+    updateTrail();
+    const ex = ent.x | 0, ey = ent.y | 0;
+    let best = null, bestD = trail[ey * MW + ex];
+    if (bestD < 0) bestD = Infinity;  // knocked onto an odd tile: take any step that leads to you
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = ex + dx, ny = ey + dy, d = isWall(nx, ny) ? -1 : trail[ny * MW + nx];
+      if (d >= 0 && d < bestD) { bestD = d; best = { x: nx + 0.5, y: ny + 0.5 }; }
+    }
+    // Already on the best tile (or between tiles): line up with its centre first.
+    return best || { x: ex + 0.5, y: ey + 0.5 };
   }
 
   // ---- rendering ----
@@ -395,7 +451,7 @@
     }
 
     // entity billboard
-    if (ent.alive || ent.deadT > 0) {
+    {
       const sx = ent.x - px, sy = ent.y - py;
       const inv = 1 / (planeX * dirY - dirX * planeY);
       const tX = inv * (dirY * sx - dirX * sy);
@@ -406,7 +462,7 @@
         const h = (0.95 * H) / tY, w = h * 0.55;
         const top = bottom - h, left = screenX - w / 2;
         const s = shade(tY);
-        const fade = ent.alive ? 1 : ent.deadT / 0.7;
+        const fade = ent.stunT > 0 ? 0.55 + 0.25 * Math.sin(ent.stunT * 40) : 1;  // stunned: it flickers
         for (let x = Math.max(0, Math.floor(left)); x < Math.min(W, Math.ceil(left + w)); x++) {
           if (tY >= zbuf[x]) continue;
           const u = (x - left) / w;
@@ -481,5 +537,5 @@
   requestAnimationFrame(frame);
 
   // test hook (used by automated browser checks)
-  window.__backrooms = { get state() { return state; }, get stats() { return stats; }, get player() { return player; }, get ent() { return ent; }, get outcome() { return outcome; }, level: LEVEL };
+  window.__backrooms = { get state() { return state; }, get stats() { return stats; }, get player() { return player; }, get ent() { return ent; }, get timeLeft() { return timeLeft; }, get outcome() { return outcome; }, level: LEVEL };
 })();
