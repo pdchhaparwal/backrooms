@@ -33,7 +33,7 @@
   const ENTITY_SPEED = 0.8;
   const ATTACK_TIME = 0.3;
   const ATTACK_RANGE = 1.7;
-  const EXIT_REACH = 0.8;   // touching the door (player centre within this of the door tile's centre)
+  const EXIT_REACH = RADIUS + 0.15;  // > RADIUS + the largest step (2.6 tiles/s x 0.05 s), so a stop short of the door still counts
 
   const KEYMAP = {
     KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back',
@@ -220,6 +220,14 @@
   }
 
   // ---- simulation ----
+  // Walls stop the player RADIUS short of a wall, but exactly where depends on the frame's
+  // step size, so test for the door just beyond that instead of a fixed distance.
+  function touchingExit() {
+    const { x, y } = player;
+    return isExit((x + EXIT_REACH) | 0, y | 0) || isExit((x - EXIT_REACH) | 0, y | 0) ||
+           isExit(x | 0, (y + EXIT_REACH) | 0) || isExit(x | 0, (y - EXIT_REACH) | 0);
+  }
+
   function tryMove(obj, dx, dy, r) {
     let moved = 0;
     if (!isWall(obj.x + dx + Math.sign(dx) * r, obj.y)) { obj.x += dx; moved += Math.abs(dx); }
@@ -255,7 +263,7 @@
       const step = move * MOVE_SPEED * dt;
       stats.dist += tryMove(player, Math.cos(player.a) * step, Math.sin(player.a) * step, RADIUS);
       walkPhase += dt * 9;
-      if (Math.hypot(player.x - LEVEL.exit.x, player.y - LEVEL.exit.y) < EXIT_REACH) { end('escaped'); return; }
+      if (touchingExit()) { end('escaped'); return; }
     }
 
     if (ent.alive) {
