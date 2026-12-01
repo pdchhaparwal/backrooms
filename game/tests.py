@@ -367,3 +367,28 @@ class ExitDoorTests(TestCase):
         page = self.client.get("/?v=a")
         self.assertContains(page, "escaped in 50.0s")
         self.assertContains(page, "time ran out")
+
+
+class EntityChaseTests(TestCase):
+    """#6: the entity hunts the player; being caught ends the run. (The chase itself runs in
+    the browser and is checked there; these cover what the server sees.)"""
+
+    def test_caught_runs_are_saved_and_shown(self):
+        import json
+
+        from .models import Run
+
+        user = get_user_model().objects.create_user("p", password="pw-12345678")
+        self.client.force_login(user)
+        run = {"seconds": 12.5, "distance": 9, "attacks": 3, "hits": 2, "touched": 1, "banished": False, "outcome": "caught"}
+        self.assertEqual(self.client.post("/runs/", json.dumps(run), content_type="application/json").status_code, 201)
+        self.assertEqual(Run.objects.get().outcome, Run.CAUGHT)
+        self.assertContains(self.client.get("/?v=b"), "caught")
+
+    def test_the_entity_can_always_reach_the_player(self):
+        from .levelgen import distances, generate
+
+        for seed in range(1, 301):
+            level = generate(seed)
+            walls = [[c != "." for c in row] for row in level.rows]
+            self.assertIn(level.entity, distances(walls, level.start), seed)
