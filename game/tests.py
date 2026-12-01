@@ -235,3 +235,74 @@ class PlayNowExperimentTests(TestCase):
 
     def test_play_page_has_start_hook(self):
         self.assertContains(self.client.get("/play/"), 'data-started-url="/runs/started/"')
+
+
+class LevelGenerationTests(TestCase):
+    """#7: a new Level 0 layout every run, generated from a seed."""
+
+    SEEDS = range(1, 301)
+
+    def test_every_open_tile_is_reachable(self):
+        from .levelgen import distances, generate
+
+        for seed in self.SEEDS:
+            level = generate(seed)
+            walls = [[c == "#" for c in row] for row in level.rows]
+            reached = distances(walls, level.start)
+            open_tiles = {(x, y) for y, row in enumerate(level.rows) for x, c in enumerate(row) if c != "#"}
+            self.assertEqual(open_tiles, set(reached), f"seed {seed} has unreachable tiles")
+
+    def test_layout_shape_and_spawn_points(self):
+        from .levelgen import HEIGHT, WIDTH, generate
+
+        for seed in self.SEEDS:
+            level = generate(seed)
+            self.assertEqual((level.width, level.height), (WIDTH, HEIGHT))
+            self.assertEqual(level.rows[0], "#" * WIDTH)  # sealed outer wall
+            self.assertEqual(level.rows[-1], "#" * WIDTH)
+            self.assertTrue(all(row[0] == row[-1] == "#" for row in level.rows))
+            self.assertTrue(level.is_open(*level.start), seed)
+            self.assertTrue(level.is_open(*level.entity), seed)
+            self.assertNotEqual(level.start, level.entity)
+            open_share = sum(row.count(".") for row in level.rows) / ((WIDTH - 2) * (HEIGHT - 2))
+            self.assertGreater(open_share, 0.5, f"seed {seed} is mostly wall")
+
+    def test_same_seed_same_layout_different_seeds_differ(self):
+        from .levelgen import generate
+
+        self.assertEqual(generate(1234).as_dict(), generate(1234).as_dict())
+        self.assertGreater(len({tuple(generate(s).rows) for s in range(1, 21)}), 15)
+
+    def test_play_page_serves_a_layout_and_replays_a_seed(self):
+        import json
+
+        from .levelgen import generate
+
+        user = get_user_model().objects.create_user("p", password="pw-12345678")
+        self.client.force_login(user)
+        r = self.client.get("/play/?seed=4242")
+        self.assertEqual(r.context["level"], generate(4242).as_dict())
+        self.assertContains(r, 'id="level-data"')
+        self.assertContains(r, "Layout <b>#4242</b>")
+        embedded = json.loads(r.content.decode().split('id="level-data" type="application/json">')[1].split("</script>")[0])
+        self.assertEqual(embedded["seed"], 4242)
+        # no seed, or a junk one: a fresh random layout
+        for url in ("/play/", "/play/?seed=abc", "/play/?seed=-5", "/play/?seed=99999999999"):
+            seed = self.client.get(url).context["seed"]
+            self.assertTrue(0 < seed < 2**31, url)
+
+    def test_seed_is_saved_with_the_run_and_linked_from_history(self):
+        import json
+
+        from .models import Run
+
+        user = get_user_model().objects.create_user("p", password="pw-12345678")
+        self.client.force_login(user)
+        run = {"seconds": 5, "distance": 3, "attacks": 0, "hits": 0, "touched": 0, "banished": False}
+        post = lambda data: self.client.post("/runs/", json.dumps(data), content_type="application/json")  # noqa: E731
+        self.assertEqual(post({**run, "seed": 777}).status_code, 201)
+        self.assertEqual(Run.objects.get().seed, 777)
+        self.assertContains(self.client.get("/?v=a"), 'href="/play/?seed=777"')
+        self.assertEqual(post(run).status_code, 201)  # older clients without a seed still save
+        self.assertEqual(post({**run, "seed": -1}).status_code, 400)
+        self.assertEqual(post({**run, "seed": 2**31}).status_code, 400)

@@ -20,6 +20,7 @@
       <div>
         <h2>END OF DEMO</h2>
         <p id="summary"></p>
+        <p id="layout" class="muted">Layout <b>#{{ seed }}</b> · <a href="{% url 'play' %}?seed={{ seed }}{% if request.GET.t %}&amp;t={{ request.GET.t|urlencode }}{% endif %}">replay this layout</a> · <a href="{% url 'play' %}">new layout</a></p>
         <p id="tested" class="muted"></p>
         <p id="saved" class="muted" aria-live="polite"></p>
         <div id="journal" class="journal" aria-live="polite" hidden></div>
@@ -38,4 +39,4 @@
   </div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{% static 'game/backrooms.js' %}"></script>{% endblock %}
+{% block scripts %}{{ level|json_script:"level-data" }}<script src="{% static 'game/backrooms.js' %}"></script>{% endblock %}

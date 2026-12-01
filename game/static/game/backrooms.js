@@ -17,33 +17,9 @@
     radio: $('radio'), radioText: $('radio-text'), journal: $('journal'),
   };
 
-  // '#' = wall. Randomly segmented, mostly empty rooms.
-  const MAP = [
-    '########################',
-    '#......#.......#.......#',
-    '#......#.......#.......#',
-    '#..##..#...##......##..#',
-    '#..##..........##..##..#',
-    '#..........#...........#',
-    '####..######...#####...#',
-    '#..............#.......#',
-    '#...#....#.....#...#...#',
-    '#...#....#.............#',
-    '#...######...####..#####',
-    '#..........#...........#',
-    '#..##......#...##......#',
-    '#..##..#...#...##..#...#',
-    '#......#...........#...#',
-    '#####..#####..######...#',
-    '#......................#',
-    '#...#.......#......#...#',
-    '#...#...##..#..##..#...#',
-    '#.......##.....##......#',
-    '#..#####....#.......####',
-    '#.......#...#..........#',
-    '#.......#...#..........#',
-    '########################',
-  ];
+  // The layout is generated on the server from a seed (game/levelgen.py). '#' = wall.
+  const LEVEL = JSON.parse(document.getElementById('level-data').textContent);
+  const MAP = LEVEL.rows;
   const MW = MAP[0].length, MH = MAP.length;
   const isWall = (x, y) => x < 0 || y < 0 || x >= MW || y >= MH || MAP[y | 0][x | 0] === '#';
 
@@ -70,8 +46,8 @@
     runSeq++;
     state = 'ready';
     timeLeft = DEMO_SECONDS;
-    player = { x: 1.5, y: 5.5, a: 0 };
-    ent = { x: 8.5, y: 5.5, alive: true, hitT: 0, deadT: 0 };
+    player = { x: LEVEL.start.x, y: LEVEL.start.y, a: LEVEL.start.a };
+    ent = { x: LEVEL.entity.x, y: LEVEL.entity.y, alive: true, hitT: 0, deadT: 0 };
     stats = { dist: 0, turned: 0, attacks: 0, hits: 0, touched: 0, tested: new Set() };
     held = new Set();
     attackT = 0; touchT = 0; msgT = 0; walkPhase = 0; flicker = 1; flickerT = 0;
@@ -169,6 +145,7 @@
     const run = {
       seconds: +(DEMO_SECONDS - timeLeft).toFixed(2), distance: +stats.dist.toFixed(2),
       attacks: stats.attacks, hits: stats.hits, touched: stats.touched, banished: !ent.alive,
+      seed: LEVEL.seed,
     };
     return post(url, run)
       .then((d) => { ui.saved.textContent = (d.personal_best || d.first_run) ? 'Run saved · NEW PERSONAL BEST' : 'Run saved to your history'; return d.id; })
@@ -192,7 +169,7 @@
     const action = KEYMAP[e.code];
     if (action || e.code === 'KeyR' || e.code === 'KeyM' || e.code === 'KeyH') e.preventDefault();
     lightKey(e.code, true);
-    if (e.code === 'KeyR') { reset(); return; }
+    if (e.code === 'KeyR') { newRun(); return; }
     if (e.code === 'KeyM') { toggleMute(); return; }
     if (e.code === 'KeyH') { if (!e.repeat) askRadio(state === 'over' ? 'ended' : 'running'); return; }
     if (!action || state === 'over') return;
@@ -202,7 +179,15 @@
   });
   window.addEventListener('keyup', (e) => { held.delete(e.code); lightKey(e.code, false); });
   window.addEventListener('blur', () => { held.clear(); document.querySelectorAll('.keypanel .on').forEach((el) => el.classList.remove('on')); });
-  ui.again.addEventListener('click', reset);
+  ui.again.addEventListener('click', newRun);
+
+  // Every run gets a new layout: reload /play/ without a seed. A replay link
+  // (/play/?seed=N) keeps replaying layout N until the player picks "new layout".
+  function newRun() {
+    const params = new URLSearchParams(location.search);
+    if (params.has('seed')) { reset(); return; }
+    location.assign(location.pathname + location.search);
+  }
 
   function attack() {
     if (attackT > 0) return;
@@ -451,5 +436,5 @@
   requestAnimationFrame(frame);
 
   // test hook (used by automated browser checks)
-  window.__backrooms = { get state() { return state; }, get stats() { return stats; }, get player() { return player; }, get ent() { return ent; } };
+  window.__backrooms = { get state() { return state; }, get stats() { return stats; }, get player() { return player; }, get ent() { return ent; }, level: LEVEL };
 })();

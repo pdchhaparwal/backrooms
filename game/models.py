@@ -12,6 +12,7 @@ class Run(models.Model):
     hits = models.PositiveIntegerField(default=0)
     touched = models.PositiveIntegerField(default=0, help_text="Times the entity touched the player")
     banished = models.BooleanField(default=False, help_text="Entity banished during the run")
+    seed = models.PositiveBigIntegerField(null=True, blank=True, help_text="Layout seed; replay it at /play/?seed=N")
     created_at = models.DateTimeField(auto_now_add=True)
 
     # "Best" = banished the entity first, then walked the furthest, then the earliest such run.
