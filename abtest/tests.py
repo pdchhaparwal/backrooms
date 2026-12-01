@@ -44,6 +44,19 @@ class PageTests(TestCase):
         for m in settings.TEAM_MEMBER_NICKNAMES:
             self.assertContains(r, m)
 
+    def test_members_are_listed_by_course_nickname(self):
+        # The course requires members' course nicknames (adjective-animal, lowercase),
+        # not GitHub usernames.
+        import re
+
+        self.assertEqual(len(settings.TEAM["members"]), 6)
+        for m in settings.TEAM["members"]:
+            self.assertRegex(m["nickname"], r"^[a-z]+-[a-z]+$", m)
+            self.assertNotEqual(m["nickname"].lower(), m["github"].lower(), m)
+        page = self.client.get(URL).content.decode()
+        listed = re.findall(r"<li>([^<]+)</li>", page)
+        self.assertEqual(listed, settings.TEAM_MEMBER_NICKNAMES)
+
     def test_trailing_slash_also_works(self):
         self.assertEqual(self.client.get(URL + "/").status_code, 200)
 

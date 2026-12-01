@@ -1,21 +1,20 @@
 # Team config. The app reads this file: the A/B page lives at /<first 7 hex chars of sha1(team)>.
 # `team` must match the course-assigned TEAM nickname exactly (as shown on 656.mba), not a member's.
 #   printf %s mighty-frog | sha1sum   ->  afcf5a1...
-# `nickname` = each member's course nickname (shown on 656.mba). Members whose course
-# nickname we have not confirmed yet still show their GitHub username.
+# `nickname` = each member's course nickname as shown on 656.mba (the A/B page lists these).
 team: mighty-frog
 framework: django
 database: postgres
 members:
-  - nickname: pdchhaparwal
+  - nickname: precious-wasp        # Parth
     github: pdchhaparwal
-  - nickname: apoorve-tyagi
+  - nickname: wonderful-sandpiper  # Apoorve
     github: apoorve-tyagi
-  - nickname: PrabhashC
+  - nickname: crowded-deer         # Prabhash
     github: PrabhashC
-  - nickname: glamorous-turtle
+  - nickname: glamorous-turtle     # Kesh
     github: keshhh
-  - nickname: GLM321
+  - nickname: wrong-badger         # Saif
     github: GLM321
-  - nickname: shashwatb10
+  - nickname: sparkling-gazelle    # Shashwat
     github: shashwatb10
