@@ -113,7 +113,9 @@
       phase, time_left: +timeLeft.toFixed(2), seconds_total: DEMO_SECONDS, distance: +stats.dist.toFixed(2),
       attacks: stats.attacks, hits: stats.hits, touched: stats.touched, entity_alive: ent.alive,
       entity_distance: +Math.min(100, Math.hypot(dx, dy)).toFixed(2), entity_ahead: Math.abs(ang) < 0.8,
+      entity_stunned: ent.stunT > 0, ...exitClues(),
     };
+    if (outcome) s.outcome = outcome;
     if (runId) s.run_id = runId;
     return s;
   }
@@ -304,6 +306,53 @@
         if (!isWall(nx, ny) && trail[n] < 0) { trail[n] = trail[c] + 1; queue.push(n); }
       }
     }
+  }
+
+  // ---- exit clues for the radio: which way the route to the door heads, how long it is ----
+  // Steps from every open tile to the exit, computed once per layout (the door never moves).
+  const exitSteps = new Int16Array(MW * MH).fill(-1);
+  (() => {
+    const ex = LEVEL.exit.x | 0, ey = LEVEL.exit.y | 0, queue = [];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (!isWall(ex + dx, ey + dy)) { exitSteps[(ey + dy) * MW + ex + dx] = 1; queue.push((ey + dy) * MW + ex + dx); }
+    }
+    for (let i = 0; i < queue.length; i++) {
+      const c = queue[i], cx = c % MW, cy = (c / MW) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, ny = cy + dy, n = ny * MW + nx;
+        if (!isWall(nx, ny) && exitSteps[n] < 0) { exitSteps[n] = exitSteps[c] + 1; queue.push(n); }
+      }
+    }
+  })();
+
+  function exitClues() {
+    let x = player.x | 0, y = player.y | 0;
+    const steps = exitSteps[y * MW + x];
+    if (steps < 0) return {};
+    // Follow the route a few tiles ahead and see which way that is from where the player faces.
+    for (let i = 0; i < 4 && exitSteps[y * MW + x] > 1; i++) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const n = exitSteps[(y + dy) * MW + x + dx];
+        if (n >= 0 && n < exitSteps[y * MW + x]) { x += dx; y += dy; break; }
+      }
+    }
+    const tx = exitSteps[y * MW + x] === 1 && steps <= 4 ? LEVEL.exit.x : x + 0.5;
+    const ty = exitSteps[y * MW + x] === 1 && steps <= 4 ? LEVEL.exit.y : y + 0.5;
+    let ang = Math.atan2(ty - player.y, tx - player.x) - player.a;
+    ang = Math.atan2(Math.sin(ang), Math.cos(ang));  // positive = to the player's right
+    const way = Math.abs(ang) < Math.PI / 4 ? 'ahead' : Math.abs(ang) > (3 * Math.PI) / 4 ? 'behind' : ang > 0 ? 'right' : 'left';
+    return { exit_steps: steps, exit_way: way, exit_in_sight: doorInSight() };
+  }
+
+  // Is there an unbroken line from the player to the door? (Walls block it; the door tile ends it.)
+  function doorInSight() {
+    const d = Math.hypot(LEVEL.exit.x - player.x, LEVEL.exit.y - player.y), n = Math.ceil(d * 4);
+    for (let i = 1; i <= n; i++) {
+      const x = player.x + ((LEVEL.exit.x - player.x) * i) / n, y = player.y + ((LEVEL.exit.y - player.y) * i) / n;
+      if (isExit(x | 0, y | 0)) return true;
+      if (isWall(x, y)) return false;
+    }
+    return true;
   }
 
   // Can a body of the entity's size slide straight from a to b without touching a wall?
@@ -537,5 +586,5 @@
   requestAnimationFrame(frame);
 
   // test hook (used by automated browser checks)
-  window.__backrooms = { get state() { return state; }, get stats() { return stats; }, get player() { return player; }, get ent() { return ent; }, get timeLeft() { return timeLeft; }, get outcome() { return outcome; }, level: LEVEL };
+  window.__backrooms = { get state() { return state; }, get stats() { return stats; }, get player() { return player; }, get ent() { return ent; }, get timeLeft() { return timeLeft; }, get outcome() { return outcome; }, level: LEVEL, exitClues: () => exitClues() };
 })();

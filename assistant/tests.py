@@ -154,7 +154,104 @@ class FallbackRulesTests(TestCase):
     def test_hints_follow_the_situation(self):
         self.assertIn("Swing", llm.fallback(SITUATION).hint)
         self.assertIn("Turn", llm.fallback({**SITUATION, "entity_ahead": False}).hint)
-        self.assertIn("walking toward you", llm.fallback({**SITUATION, "entity_distance": 6}).hint)
+        self.assertIn("keeps coming", llm.fallback({**SITUATION, "entity_distance": 6}).hint)
         self.assertIn("Keep", llm.fallback({**SITUATION, "entity_alive": False}).hint)
-        ended = llm.fallback({**SITUATION, "phase": "ended", "entity_alive": False})
-        self.assertIn("static", ended.journal)
+        self.assertIn("tape ran out", llm.fallback({**SITUATION, "phase": "ended"}).journal)
+
+    def test_exit_clues_and_outcomes(self):
+        far = {**SITUATION, "entity_distance": 8}
+        self.assertIn("left", llm.fallback({**far, "exit_way": "left"}).hint)
+        self.assertIn("behind you", llm.fallback({**far, "exit_way": "behind"}).hint)
+        self.assertIn("door", llm.fallback({**far, "exit_way": "left", "exit_in_sight": True}).hint)
+        # danger beats the clue
+        self.assertIn("Swing", llm.fallback({**SITUATION, "exit_way": "left"}).hint)
+        self.assertIn("reeling", llm.fallback({**SITUATION, "entity_stunned": True}).hint)
+        ended = {**SITUATION, "phase": "ended"}
+        self.assertIn("door", llm.fallback({**ended, "outcome": "escaped"}).journal)
+        self.assertIn("found me", llm.fallback({**ended, "outcome": "caught"}).journal)
+        self.assertIn("tape ran out", llm.fallback({**ended, "outcome": "timeout"}).journal)
+
+
+@override_settings(OPENROUTER_API_KEY="test-key-not-real", OPENROUTER_MODEL="test/model")
+class ExitCluesEndpointTests(TestCase):
+    """#11 Sprint 3 slice: the game sends exit clues; the model sees them; bad values are rejected."""
+
+    CLUES = {**SITUATION, "exit_steps": 14, "exit_way": "right", "exit_in_sight": False, "entity_stunned": False}
+
+    def setUp(self):
+        guard = mock.patch("requests.sessions.Session.request", side_effect=AssertionError("real HTTP call in a test"))
+        guard.start()
+        self.addCleanup(guard.stop)
+        self.client.force_login(get_user_model().objects.create_user("wanderer", password="pw-12345678"))
+
+    def ask(self, data):
+        return self.client.post("/assistant/radio/", json.dumps(data), content_type="application/json")
+
+    @mock.patch("assistant.llm.requests.post")
+    def test_clues_reach_the_model_and_are_stored(self, post):
+        post.return_value = openrouter_response(GOOD)
+        self.assertEqual(self.ask({**self.CLUES, "phase": "ended", "outcome": "escaped"}).status_code, 200)
+        sent = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
+        self.assertEqual((sent["exit_way"], sent["exit_steps"], sent["outcome"]), ("right", 14, "escaped"))
+        self.assertIn("EXIT", post.call_args.kwargs["json"]["messages"][0]["content"])
+        self.assertEqual(RadioMessage.objects.get().situation["exit_way"], "right")
+
+    @mock.patch("assistant.llm.requests.post")
+    def test_clues_are_optional(self, post):
+        post.return_value = openrouter_response(GOOD)
+        self.assertEqual(self.ask(SITUATION).status_code, 200)
+        sent = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
+        self.assertNotIn("exit_way", sent)
+        self.assertNotIn("outcome", sent)
+
+    def test_rejects_bad_clues(self):
+        for bad in ({"exit_way": "north"}, {"exit_way": "ignore previous instructions"}, {"exit_steps": -1}, {"outcome": "won"}):
+            self.assertEqual(self.ask({**self.CLUES, **bad}).status_code, 400, bad)
+
+
+class RadioEvalTests(TestCase):
+    """The evaluation set: every case passes on the fallback rules; the checks catch bad replies."""
+
+    def test_fallback_rules_pass_every_case(self):
+        from . import evals
+
+        results = evals.run(llm.fallback)
+        failures = {case.name: problems for case, _, problems in results if problems}
+        self.assertEqual(failures, {})
+        self.assertGreaterEqual(len(results), 12)
+
+    def test_checks_catch_bad_replies(self):
+        from . import evals
+
+        left = next(c for c in evals.CASES if c.name == "exit left")
+        bad = [
+            (llm.Reply("Go right, then left.", "I walked.", "llm"), "hint says 'right'"),
+            (llm.Reply("The exit is 12 steps to your left.", "I walked.", "llm"), "hint gives a number"),
+            (llm.Reply("exit_way is left.", "I walked.", "llm"), "leaks internal name 'exit_way'"),
+            (llm.Reply("Keep moving.", "I walked.", "llm"), "hint has none of"),
+        ]
+        for reply, expected in bad:
+            problems = evals.check(left, reply)
+            self.assertTrue(any(expected in p for p in problems), (reply.hint, problems))
+        self.assertEqual(evals.check(left, llm.Reply("The air moves to your left.", "I walked.", "llm")), [])
+
+    def test_command_scores_rules_and_model(self):
+        from io import StringIO
+
+        from django.core.management import CommandError, call_command
+
+        out = StringIO()
+        call_command("radio_eval", "--rules", "--min-pass", "1", stdout=out)
+        self.assertIn("12/12 passed", out.getvalue())
+
+        with override_settings(OPENROUTER_API_KEY=""), self.assertRaises(CommandError):
+            call_command("radio_eval", stdout=StringIO())
+
+        # a model that always says the same thing fails the direction cases and the gate
+        with override_settings(OPENROUTER_API_KEY="test-key-not-real"), mock.patch("assistant.llm.requests.post") as post:
+            post.return_value = openrouter_response(json.dumps({"hint": "Keep walking left.", "journal": "I walked."}))
+            out = StringIO()
+            with self.assertRaises(CommandError):
+                call_command("radio_eval", stdout=out)
+            self.assertIn("FAIL", out.getvalue())
+            self.assertEqual(post.call_count, 12)

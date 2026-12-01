@@ -32,9 +32,17 @@ you get the current game situation as JSON and reply with:
 - "journal": a 1-3 sentence eerie journal entry, first person, as the wanderer writing
   about what just happened. Max 300 characters.
 
-Facts about the game you may rely on: an entity walks toward the player; swinging the
-pipe banishes it only if it is close AND in front of the player; walking further is
-better; when the run ends the clock has run out. Do not invent items, exits or rooms.
+Facts about the game you may rely on:
+- The goal is to find the ONE door marked EXIT somewhere in the maze. The run also ends
+  if the entity catches the player or the clock runs out ("outcome": escaped, caught, timeout).
+- An entity hunts the player along the hallways. Swinging the pipe stuns it for two
+  seconds, only if it is close AND in front of the player; then it hunts again.
+- "exit_way" is which way the route to the exit heads from where the player is facing
+  (ahead, left, right, behind); "exit_steps" is how long that route is; "exit_in_sight"
+  means the door is in plain view. Use these for veiled clues ("the hum thins out to your
+  left", "the green light is not far now"). Never give numbers, step counts or a full route.
+- If the entity is close, staying alive matters more than the exit.
+Do not invent items, rooms or other exits.
 
 Reply with ONLY a JSON object: {"hint": "...", "journal": "..."}"""
 
@@ -113,27 +121,43 @@ def _clip(text, limit):
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+EXIT_CLUES = {
+    "ahead": "The hum thins out somewhere ahead of you. Keep going that way.",
+    "left": "The air moves to your left. The way out is that way.",
+    "right": "Something green flickers off to your right. Follow it.",
+    "behind": "You walked past it. The way out is behind you.",
+}
+
+
 def fallback(situation, error=""):
     """Rule-based reply so the radio still says something useful without the LLM."""
-    alive = situation.get("entity_alive")
+    alive = situation.get("entity_alive", True)
+    stunned = situation.get("entity_stunned")
     near = situation.get("entity_distance", 99) < 2.0
     ahead = situation.get("entity_ahead")
-    if alive and near and ahead:
+    way = situation.get("exit_way")
+    if alive and near and stunned:
+        hint = "It is reeling. Get past it now, before it wakes."
+    elif alive and near and ahead:
         hint = "It is right in front of you. Swing now, before it closes the gap."
     elif alive and near:
         hint = "It is close, but not where you are looking. Turn to face it."
+    elif situation.get("exit_in_sight"):
+        hint = "The green light. The door is right there. Go."
+    elif way in EXIT_CLUES:
+        hint = EXIT_CLUES[way]
     elif alive:
-        hint = "It keeps walking toward you. Let it come, face it, and wait until it is close."
-    elif situation.get("distance", 0) < 3:
-        hint = "The hallway goes on. Keep moving; standing still is how they find you."
+        hint = "It keeps coming. Keep moving and look for the green light."
     else:
         hint = "The hum is quieter now. Keep walking while it lasts."
 
     if situation.get("phase") == "ended":
-        journal = (
-            "The lights buzzed louder when the tape ran out. I swung at it and it came apart like static."
-            if not alive
-            else "The tape ran out. I could still hear it walking somewhere behind the wallpaper."
+        journal = {
+            "escaped": "The door was real. I pushed through and the hum finally stopped behind me.",
+            "caught": "It found me in the yellow light. I felt its hands before I heard it.",
+        }.get(
+            situation.get("outcome"),
+            "The tape ran out. I could still hear it walking somewhere behind the wallpaper.",
         )
     else:
         journal = "Same yellow walls. Same carpet smell. The radio only works when I'm scared."
