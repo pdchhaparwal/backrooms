@@ -1,9 +1,13 @@
 from django.conf import settings
 from django.db import models
+from django.db.models import Case, F, IntegerField, Value, When
 
 
 class Run(models.Model):
     """One finished run of Level 0 by a logged-in player."""
+
+    ESCAPED, CAUGHT, TIMEOUT = "escaped", "caught", "timeout"
+    OUTCOMES = ((ESCAPED, "Escaped"), (CAUGHT, "Caught"), (TIMEOUT, "Time ran out"))
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="runs")
     seconds = models.FloatField(help_text="Time survived, in seconds")
@@ -12,22 +16,33 @@ class Run(models.Model):
     hits = models.PositiveIntegerField(default=0)
     touched = models.PositiveIntegerField(default=0, help_text="Times the entity touched the player")
     banished = models.BooleanField(default=False, help_text="Entity banished during the run")
+    outcome = models.CharField(max_length=10, choices=OUTCOMES, default=TIMEOUT)
     seed = models.PositiveBigIntegerField(null=True, blank=True, help_text="Layout seed; replay it at /play/?seed=N")
     created_at = models.DateTimeField(auto_now_add=True)
 
-    # "Best" = banished the entity first, then walked the furthest, then the earliest such run.
-    BEST_ORDER = ("-banished", "-distance", "created_at")
+    # "Best" = an escape beats everything (fastest escape first); otherwise banished the
+    # entity, then walked the furthest; ties go to the earliest run.
+    BEST_ORDER = ("-escaped_rank", F("escape_time").asc(nulls_last=True), "-banished", "-distance", "created_at")
 
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["user", "-created_at"], name="run_user_recent")]
 
     def __str__(self):
-        return f"{self.user} · {self.distance:.1f} tiles · {'banished' if self.banished else 'survived'}"
+        return f"{self.user} · {self.get_outcome_display()} · {self.distance:.1f} tiles"
 
     @classmethod
     def best_for(cls, user):
-        return cls.objects.filter(user=user).order_by(*cls.BEST_ORDER).first()
+        return cls.ranked().filter(user=user).first()
+
+    @classmethod
+    def ranked(cls):
+        """Runs in best-first order (see BEST_ORDER)."""
+        escaped = When(outcome=cls.ESCAPED, then=Value(1))
+        return cls.objects.annotate(
+            escaped_rank=Case(escaped, default=Value(0), output_field=IntegerField()),
+            escape_time=Case(When(outcome=cls.ESCAPED, then=F("seconds")), default=None),
+        ).order_by(*cls.BEST_ORDER)
 
 
 class PlayNowView(models.Model):

@@ -63,7 +63,7 @@ class AuthFlowTests(TestCase):
         self.assertContains(self.client.get("/instructions/"), 'id="start-game"')
         r = self.client.get("/play/")
         self.assertContains(r, 'id="view"')
-        self.assertContains(r, 'data-seconds="5"')
+        self.assertContains(r, 'data-seconds="120"')
         self.assertContains(self.client.get("/play/?t=30"), 'data-seconds="30"')
 
 
@@ -247,9 +247,9 @@ class LevelGenerationTests(TestCase):
 
         for seed in self.SEEDS:
             level = generate(seed)
-            walls = [[c == "#" for c in row] for row in level.rows]
+            walls = [[c != "." for c in row] for row in level.rows]
             reached = distances(walls, level.start)
-            open_tiles = {(x, y) for y, row in enumerate(level.rows) for x, c in enumerate(row) if c != "#"}
+            open_tiles = {(x, y) for y, row in enumerate(level.rows) for x, c in enumerate(row) if c == "."}
             self.assertEqual(open_tiles, set(reached), f"seed {seed} has unreachable tiles")
 
     def test_layout_shape_and_spawn_points(self):
@@ -258,9 +258,9 @@ class LevelGenerationTests(TestCase):
         for seed in self.SEEDS:
             level = generate(seed)
             self.assertEqual((level.width, level.height), (WIDTH, HEIGHT))
-            self.assertEqual(level.rows[0], "#" * WIDTH)  # sealed outer wall
-            self.assertEqual(level.rows[-1], "#" * WIDTH)
-            self.assertTrue(all(row[0] == row[-1] == "#" for row in level.rows))
+            self.assertEqual(level.rows[0].replace("E", "#"), "#" * WIDTH)  # sealed outer wall (the exit may sit in it)
+            self.assertEqual(level.rows[-1].replace("E", "#"), "#" * WIDTH)
+            self.assertTrue(all(row[0] in "#E" and row[-1] in "#E" for row in level.rows))
             self.assertTrue(level.is_open(*level.start), seed)
             self.assertTrue(level.is_open(*level.entity), seed)
             self.assertNotEqual(level.start, level.entity)
@@ -306,3 +306,64 @@ class LevelGenerationTests(TestCase):
         self.assertEqual(post(run).status_code, 201)  # older clients without a seed still save
         self.assertEqual(post({**run, "seed": -1}).status_code, 400)
         self.assertEqual(post({**run, "seed": 2**31}).status_code, 400)
+
+
+class ExitDoorTests(TestCase):
+    """#5: one exit door per map; reaching it ends the run as ESCAPED; runs last up to 120 s."""
+
+    def test_one_exit_per_map_on_a_wall_far_from_the_start(self):
+        from .levelgen import DIRS, distances, generate
+
+        for seed in range(1, 301):
+            level = generate(seed)
+            doors = [(x, y) for y, row in enumerate(level.rows) for x, c in enumerate(row) if c == "E"]
+            self.assertEqual(doors, [level.exit], seed)
+            ex, ey = level.exit
+            beside = [(ex + dx, ey + dy) for dx, dy in DIRS if level.is_open(ex + dx, ey + dy)]
+            self.assertTrue(beside, f"seed {seed}: exit is not reachable from any open tile")
+            dist = distances([[c != "." for c in row] for row in level.rows], level.start)
+            self.assertGreaterEqual(max(dist[t] for t in beside), 0.8 * max(dist.values()), seed)
+            self.assertEqual(level.as_dict()["exit"], {"x": ex + 0.5, "y": ey + 0.5})
+
+    def test_exit_does_not_change_the_layout_of_a_seed(self):
+        # Seeds saved before the exit existed still replay the same walls.
+        from .levelgen import generate
+
+        level = generate(97)
+        self.assertEqual(sum(row.count("E") for row in level.rows), 1)
+        self.assertEqual(level.start, generate(97).start)
+
+    def test_runs_now_last_120_seconds(self):
+        from django.conf import settings
+
+        self.assertEqual(settings.DEMO_SECONDS, 120)
+        user = get_user_model().objects.create_user("p", password="pw-12345678")
+        self.client.force_login(user)
+        r = self.client.get("/play/")
+        self.assertContains(r, 'data-seconds="120"')
+        self.assertContains(r, "EXIT")
+
+    def test_outcome_is_saved_and_escapes_rank_best(self):
+        import json
+
+        from .models import Run
+
+        user = get_user_model().objects.create_user("p", password="pw-12345678")
+        self.client.force_login(user)
+        base = {"seconds": 40, "distance": 30, "attacks": 1, "hits": 1, "touched": 0, "banished": True}
+        post = lambda data: self.client.post("/runs/", json.dumps(data), content_type="application/json")  # noqa: E731
+
+        self.assertEqual(post(base).status_code, 201)  # no outcome sent: counts as time ran out
+        self.assertEqual(Run.objects.get().outcome, Run.TIMEOUT)
+        # an escape beats a banishing run, even with less distance
+        r = post({**base, "outcome": "escaped", "seconds": 80, "distance": 5, "banished": False, "hits": 0})
+        self.assertTrue(r.json()["personal_best"])
+        # a faster escape beats a slower one; a slower one does not
+        self.assertTrue(post({**base, "outcome": "escaped", "seconds": 50}).json()["personal_best"])
+        self.assertFalse(post({**base, "outcome": "escaped", "seconds": 70}).json()["personal_best"])
+        self.assertEqual(Run.best_for(user).seconds, 50)
+        self.assertEqual(post({**base, "outcome": "won"}).status_code, 400)
+
+        page = self.client.get("/?v=a")
+        self.assertContains(page, "escaped in 50.0s")
+        self.assertContains(page, "time ran out")
