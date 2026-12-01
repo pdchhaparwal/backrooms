@@ -3,9 +3,10 @@
 `generate(seed)` always returns the same layout for the same seed, so a run can be
 replayed (`/play/?seed=N`) and a saved run says which layout it was played on.
 
-The layout is a grid of tiles: '#' wall, '.' open. Every open tile is reachable from
-the start: after placing walls we flood-fill from the start and wall off any pocket
-the fill did not reach.
+The layout is a grid of tiles: '#' wall, '.' open, 'E' the exit door (a wall tile
+with a door on it). Every open tile is reachable from the start: partitions get
+doorways punched through until the flood fill from the start reaches every room.
+The exit is set in a wall next to one of the tiles furthest from the start.
 """
 
 import random
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 WIDTH = HEIGHT = 32
 MAX_SEED = 2**31 - 1
 
-WALL, OPEN = "#", "."
+WALL, OPEN, EXIT = "#", ".", "E"
 DIRS = ((1, 0), (0, 1), (-1, 0), (0, -1))
 ANGLES = {(1, 0): 0.0, (0, 1): 1.5708, (-1, 0): 3.1416, (0, -1): -1.5708}
 
@@ -27,6 +28,7 @@ class Level:
     start: tuple  # (x, y) tile
     start_angle: float  # radians, 0 = facing +x
     entity: tuple  # (x, y) tile where the entity starts
+    exit: tuple  # (x, y) of the exit door: a wall tile next to an open tile
 
     @property
     def width(self):
@@ -37,7 +39,7 @@ class Level:
         return len(self.rows)
 
     def is_open(self, x, y):
-        return 0 <= x < self.width and 0 <= y < self.height and self.rows[y][x] != WALL
+        return 0 <= x < self.width and 0 <= y < self.height and self.rows[y][x] == OPEN
 
     def as_dict(self):
         """What the game page receives (rendered with json_script)."""
@@ -46,6 +48,7 @@ class Level:
             "rows": self.rows,
             "start": {"x": self.start[0] + 0.5, "y": self.start[1] + 0.5, "a": self.start_angle},
             "entity": {"x": self.entity[0] + 0.5, "y": self.entity[1] + 0.5},
+            "exit": {"x": self.exit[0] + 0.5, "y": self.exit[1] + 0.5},
         }
 
 
@@ -94,14 +97,12 @@ def generate(seed, width=WIDTH, height=HEIGHT):
             if (x, y) not in dist:
                 wall[y][x] = True
 
+    angle = _open_direction(wall, sx, sy)
+    entity = _entity_start(rng, dist)
+    ex, ey = _exit_door(rng, wall, dist)
     rows = ["".join(WALL if wall[y][x] else OPEN for x in range(width)) for y in range(height)]
-    return Level(
-        seed=seed,
-        rows=rows,
-        start=(sx, sy),
-        start_angle=_open_direction(wall, sx, sy),
-        entity=_entity_start(rng, dist),
-    )
+    rows[ey] = rows[ey][:ex] + EXIT + rows[ey][ex + 1 :]
+    return Level(seed=seed, rows=rows, start=(sx, sy), start_angle=angle, entity=entity, exit=(ex, ey))
 
 
 def distances(wall, origin):
@@ -162,6 +163,19 @@ def _open_direction(wall, x, y):
         return n
 
     return ANGLES[max(DIRS, key=reach)]
+
+
+def _exit_door(rng, wall, dist):
+    """A wall tile beside one of the open tiles furthest (in steps) from the start."""
+    far = max(dist.values())
+    doors = sorted(
+        (x + dx, y + dy)
+        for (x, y), d in dist.items()
+        if d >= far * 0.8
+        for dx, dy in DIRS
+        if wall[y + dy][x + dx]
+    )
+    return rng.choice(doors)
 
 
 def _entity_start(rng, dist):

@@ -3,7 +3,7 @@
 {% block content %}
 <section class="card">
   <h1>HOW TO SURVIVE</h1>
-  <p>You have <strong>{{ demo_seconds }} seconds</strong>. The timer starts on your first key press.</p>
+  <p>Find the door marked <strong>EXIT</strong> somewhere in Level 0. You have <strong>{{ demo_seconds }} seconds</strong>; the timer starts on your first key press. The hallways change every run.</p>
   <table>
     <tr><th>Keys</th><th>Action</th></tr>
     <tr><td><kbd>W</kbd> / <kbd>↑</kbd></td><td>Move forward</td></tr>
@@ -13,7 +13,7 @@
     <tr><td><kbd>Space</kbd></td><td>Attack</td></tr>
     <tr><td><kbd>R</kbd></td><td>Restart</td></tr>
   </table>
-  <p class="muted">Something is walking toward you. Get close and hit it.</p>
+  <p class="muted">Something is walking toward you. Get close and hit it. Press H to ask the radio for a hint.</p>
   <a class="btn" href="{% url 'play' %}" id="start-game">I'M READY</a>
 </section>
 {% endblock %}

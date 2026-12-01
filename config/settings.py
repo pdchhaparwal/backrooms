@@ -147,4 +147,4 @@ OPENROUTER_TIMEOUT = float(os.environ.get("OPENROUTER_TIMEOUT", "8"))
 ASSISTANT_DAILY_LIMIT = int(os.environ.get("ASSISTANT_DAILY_LIMIT", "40"))  # radio replies per player per 24h
 
 # Length of the playable demo, in seconds (override per run with /play/?t=30).
-DEMO_SECONDS = int(os.environ.get("DEMO_SECONDS", "5"))
+DEMO_SECONDS = int(os.environ.get("DEMO_SECONDS", "120"))  # run length cap; find the exit before it runs out

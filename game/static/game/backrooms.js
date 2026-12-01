@@ -14,14 +14,16 @@
   const ui = {
     timer: $('timer'), msg: $('msg'), start: $('overlay-start'), end: $('overlay-end'),
     summary: $('summary'), tested: $('tested'), again: $('again'), saved: $('saved'),
-    radio: $('radio'), radioText: $('radio-text'), journal: $('journal'),
+    radio: $('radio'), radioText: $('radio-text'), journal: $('journal'), outcome: $('outcome'),
   };
 
-  // The layout is generated on the server from a seed (game/levelgen.py). '#' = wall.
+  // The layout is generated on the server from a seed (game/levelgen.py).
+  // '.' = open, '#' = wall, 'E' = the exit door (solid, drawn as a door).
   const LEVEL = JSON.parse(document.getElementById('level-data').textContent);
   const MAP = LEVEL.rows;
   const MW = MAP[0].length, MH = MAP.length;
-  const isWall = (x, y) => x < 0 || y < 0 || x >= MW || y >= MH || MAP[y | 0][x | 0] === '#';
+  const isWall = (x, y) => x < 0 || y < 0 || x >= MW || y >= MH || MAP[y | 0][x | 0] !== '.';
+  const isExit = (x, y) => MAP[y] && MAP[y][x] === 'E';
 
   // ---- tunables ----
   const MOVE_SPEED = 2.6;   // tiles / s
@@ -31,6 +33,7 @@
   const ENTITY_SPEED = 0.8;
   const ATTACK_TIME = 0.3;
   const ATTACK_RANGE = 1.7;
+  const EXIT_REACH = RADIUS + 0.15;  // > RADIUS + the largest step (2.6 tiles/s x 0.05 s), so a stop short of the door still counts
 
   const KEYMAP = {
     KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back',
@@ -39,12 +42,13 @@
   const KEY_LABELS = { KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D', ArrowUp: '↑', ArrowLeft: '←', ArrowDown: '↓', ArrowRight: '→', Space: 'SPACE' };
 
   // ---- state ----
-  let state, timeLeft, player, ent, stats, held, attackT, touchT, msgT, walkPhase, flicker, flickerT;
+  let state, outcome, timeLeft, player, ent, stats, held, attackT, touchT, msgT, walkPhase, flicker, flickerT;
   let runSeq = 0;  // bumps on every restart, so late radio replies can't land on a newer run
 
   function reset() {
     runSeq++;
     state = 'ready';
+    outcome = null;
     timeLeft = DEMO_SECONDS;
     player = { x: LEVEL.start.x, y: LEVEL.start.y, a: LEVEL.start.a };
     ent = { x: LEVEL.entity.x, y: LEVEL.entity.y, alive: true, hitT: 0, deadT: 0 };
@@ -75,12 +79,19 @@
     }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
   }
 
-  function end() {
+  const HEADLINES = { escaped: 'ESCAPED', timeout: 'THE TAPE RAN OUT' };
+
+  // outcome: 'escaped' (reached the exit door) or 'timeout' (the clock ran out)
+  function end(how) {
     state = 'over';
+    outcome = how;
     held.clear();
     const all = Object.keys(KEY_LABELS);
+    const took = (DEMO_SECONDS - timeLeft).toFixed(1);
+    ui.outcome.textContent = HEADLINES[how];
     ui.summary.innerHTML =
-      `Survived <b>${DEMO_SECONDS}s</b> · walked <b>${stats.dist.toFixed(1)}</b> tiles · ` +
+      (how === 'escaped' ? `Escaped in <b>${took}s</b> · ` : `Lost for <b>${took}s</b> · `) +
+      `walked <b>${stats.dist.toFixed(1)}</b> tiles · ` +
       `${stats.attacks} attack${stats.attacks === 1 ? '' : 's'}, ${stats.hits} hit${stats.hits === 1 ? '' : 's'}` +
       (ent.alive ? ' · the entity is still out there' : ' · <b>entity banished</b>');
     ui.tested.textContent = 'Controls tested: ' + all.map((c) => KEY_LABELS[c] + (stats.tested.has(c) ? ' ✓' : ' ·')).join('  ');
@@ -145,7 +156,7 @@
     const run = {
       seconds: +(DEMO_SECONDS - timeLeft).toFixed(2), distance: +stats.dist.toFixed(2),
       attacks: stats.attacks, hits: stats.hits, touched: stats.touched, banished: !ent.alive,
-      seed: LEVEL.seed,
+      outcome, seed: LEVEL.seed,
     };
     return post(url, run)
       .then((d) => { ui.saved.textContent = (d.personal_best || d.first_run) ? 'Run saved · NEW PERSONAL BEST' : 'Run saved to your history'; return d.id; })
@@ -209,6 +220,14 @@
   }
 
   // ---- simulation ----
+  // Walls stop the player RADIUS short of a wall, but exactly where depends on the frame's
+  // step size, so test for the door just beyond that instead of a fixed distance.
+  function touchingExit() {
+    const { x, y } = player;
+    return isExit((x + EXIT_REACH) | 0, y | 0) || isExit((x - EXIT_REACH) | 0, y | 0) ||
+           isExit(x | 0, (y + EXIT_REACH) | 0) || isExit(x | 0, (y - EXIT_REACH) | 0);
+  }
+
   function tryMove(obj, dx, dy, r) {
     let moved = 0;
     if (!isWall(obj.x + dx + Math.sign(dx) * r, obj.y)) { obj.x += dx; moved += Math.abs(dx); }
@@ -233,7 +252,7 @@
     if (state !== 'running') return;
 
     timeLeft -= dt;
-    if (timeLeft <= 0) { timeLeft = 0; ui.timer.textContent = '0.0s'; end(); return; }
+    if (timeLeft <= 0) { timeLeft = 0; ui.timer.textContent = '0.0s'; end('timeout'); return; }
     ui.timer.textContent = timeLeft.toFixed(1) + 's';
 
     const turn = down('right') - down('left');
@@ -244,6 +263,7 @@
       const step = move * MOVE_SPEED * dt;
       stats.dist += tryMove(player, Math.cos(player.a) * step, Math.sin(player.a) * step, RADIUS);
       walkPhase += dt * 9;
+      if (touchingExit()) { end('escaped'); return; }
     }
 
     if (ent.alive) {
@@ -269,6 +289,14 @@
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   };
   const mod = (n, m) => ((n % m) + m) % m;
+
+  // "EXIT" in a 3x5 pixel font, with a 1-pixel margin: 17 x 7 cells across the sign.
+  const EXIT_FONT = ['111101111111', '100101010010', '110010010010', '100101010010', '111101111010'];
+  function exitSignPixel(u, v) {
+    const col = Math.floor(u * 17) - 1, row = Math.floor(v * 7) - 1;
+    if (row < 0 || row > 4 || col < 0 || col > 14 || col % 4 === 3) return false;
+    return EXIT_FONT[row][(col >> 2) * 3 + (col & 3)] === '1';
+  }
 
   function entityPixel(u, v) {
     // eyes (glow, ignore fog)
@@ -338,9 +366,26 @@
       const stripe = (wx * 10) % 1 < 0.16;
       const stain = hash(mx * 31 + my * 17, (wx * 4) | 0);
       const s = shade(dist) * (side ? 0.8 : 1);
+      const door = isExit(mx, my);
+      const du = (side === 0 && rdx < 0) || (side === 1 && rdy > 0) ? 1 - wx : wx;  // door texture u, not mirrored
       for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) {
         const v = (y - y0) / (y1 - y0);
         let r, g, b;
+        if (door) {
+          const sign = du > 0.3 && du < 0.7 && v > 0.07 && v < 0.17;
+          if (sign) {                                                              // EXIT sign glows through the fog
+            const lit = exitSignPixel((du - 0.3) / 0.4, (v - 0.07) / 0.1);
+            buf[y * W + x] = lit ? pack(150, 255, 170, 1) : pack(20, 120, 50, 1);
+            continue;
+          }
+          if (du > 0.2 && du < 0.8 && v > 0.22 && v < 0.95) {
+            if (du < 0.25 || du > 0.75 || v < 0.27) { r = 64; g = 56; b = 38; }   // door frame
+            else if (Math.abs(du - 0.68) < 0.025 && Math.abs(v - 0.6) < 0.03) { r = 220; g = 210; b = 160; } // handle
+            else { r = 118; g = 116; b = 96; }                                     // metal door
+            buf[y * W + x] = pack(r, g, b, s);
+            continue;
+          }
+        }
         if (v > 0.93) { r = 92; g = 74; b = 36; }               // baseboard
         else if (stripe) { r = 186; g = 166; b = 88; }
         else { r = 214; g = 194; b = 106; }
@@ -436,5 +481,5 @@
   requestAnimationFrame(frame);
 
   // test hook (used by automated browser checks)
-  window.__backrooms = { get state() { return state; }, get stats() { return stats; }, get player() { return player; }, get ent() { return ent; }, level: LEVEL };
+  window.__backrooms = { get state() { return state; }, get stats() { return stats; }, get player() { return player; }, get ent() { return ent; }, get outcome() { return outcome; }, level: LEVEL };
 })();
