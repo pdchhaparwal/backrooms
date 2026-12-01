@@ -4,7 +4,7 @@ Work in progress. Updated each sprint.
 
 ## Technical-challenge items
 
-### 1. Delivery: CI, CD to staging, deliberate promotion to production, health checks
+### 1. Delivery: CI with end-to-end browser tests, CD to staging, deliberate promotion to production, health checks
 - **What:** every pull request runs the migrations check, Django system checks and the full test suite on a real Postgres service. Merging to `main` deploys staging. Production deploys only from the `production` branch, which moves only when someone runs the **Promote to production** action (a fast-forward, which refuses to overwrite production with unrelated history). `/healthz` returns 200 only if the database answers, and Render uses it as the health check.
 - **Files:** `.github/workflows/ci.yml`, `.github/workflows/promote.yml`, `render.yaml`, `game/views.py` (`healthz`), `config/settings.py` (`APP_ENV`; deployed environments refuse to start without `DATABASE_URL`)
 - **See it:** the Actions tab on any pull request; `/healthz` on staging and production; the red STAGING badge in the nav on staging only.
@@ -30,5 +30,12 @@ Work in progress. Updated each sprint.
 - **Property tests over many seeds:** the level generator is tested on 300 seeds at a time: every open tile is reachable, the outer wall is sealed, there is exactly one exit, next to an open tile and at least 80% of the longest walk from the start, the entity can reach the player, and at least half the map is open. The same seed gives the same maze.
 - **Evaluation set for the AI feature:** see item 2. It runs in the suite on the fallback rules (every case must pass), and on demand against the real model (`radio_eval`), where wording varies, so we gate on a pass rate rather than every case.
 - **What we mock:** the OpenRouter HTTP call (`assistant.llm.requests.post`). The radio tests also patch `requests.Session.request` to raise, so any accidental real network call fails the test. CI has no API key.
-- **Scripted browser checks (manual, before each PR):** the agent drives the real game through the page's test hook (`window.__backrooms`): place the player or the entity, hold keys, sample positions every 100 ms, and assert on the result. In Sprint 3: the entity path never enters a wall tile, a catch ends the run CAUGHT, the stun freezes it for 2 s and a second swing doesn't extend the stun, walking into the door ends the run ESCAPED from each side, and the radio's clue matches the map from each facing. These checks found two bugs the unit tests could not see: the mirrored "TIXE" sign, and a frame-rate-dependent escape check.
-- **Not tested automatically (yet):** the canvas rendering, chase and physics in `backrooms.js` run only in the browser. They are covered by the scripted checks above, and turning those into Playwright tests in CI is on the Sprint 4 backlog. The real model's wording isn't tested in CI (CI has no key, on purpose); `radio_eval` measures it on demand.
+- **End-to-end tests in a real browser** (`game/tests_e2e.py`, Playwright + headless Chromium, run in CI): Django's live server serves the app, the test logs in with a real session, and drives the game through its test hook (`window.__backrooms`) on fixed seeds. It places the player or the entity, holds keys, samples positions and asserts on the result:
+  - a new layout on R, and the same layout on a replay link
+  - walking into the door ends the run ESCAPED from two sides and saves it with its seed
+  - the entity goes around a wall, is never inside one, and catches the player
+  - a hit stuns it for 2 s, and a second swing doesn't extend the stun
+  - the radio's exit clue follows the route, and the stored situation says so
+
+  One test uses Playwright's **fake clock** to feed the game its slowest allowed frames (50 ms each). That is the case where a wall stops the player furthest from the door, and it fails on our first escape check (checked by putting the old code back). Any JavaScript error on the page fails the test. Without Playwright installed the tests skip locally; CI sets `E2E_REQUIRED=1`, so a missing browser is a failure there, not a silent skip. These scenarios started as manual browser checks, which found two bugs the unit tests couldn't see: the mirrored "TIXE" sign and the frame-rate-dependent escape check.
+- **Not tested automatically:** how the canvas looks. The end-to-end tests check game state, not pixels, so a texture like the EXIT sign is still checked by eye. The real model's wording isn't tested in CI either (CI has no key, on purpose); `radio_eval` measures it on demand.

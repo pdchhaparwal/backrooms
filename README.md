@@ -216,7 +216,7 @@ export DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DBNAME"
 python manage.py test
 ```
 
-73 tests, all passing on Postgres (CI runs them on every pull request). No test calls the real LLM or any other outside service:
+79 tests, all passing on Postgres (CI runs them on every pull request). No test calls the real LLM or any other outside service:
 
 - **A/B counting rules:** one impression per visitor, reloads don't count, one click max, redirects keep the variant, GET on the click URL is rejected, CSRF works, both variants appear across visitors, wrong hash → 404
 - **Stats:** `preferred` uses click rate, not raw clicks; stats update live; empty database still returns valid JSON
@@ -226,6 +226,13 @@ python manage.py test
 - **Layouts:** on 300 seeds, every open tile is reachable, one exit far from the start, the entity can reach you; same seed → same layout; `?seed=` replays; the seed is saved with the run
 - **The radio:** every failure path falls back to rules (no key, timeout, HTTP error, bad JSON), daily limit, input validation (only numbers, flags and fixed choices reach the prompt), exit clues reach the model
 - **Radio evaluation set:** all 12 situations pass on the fallback rules, and the checks catch bad replies
+- **End-to-end, in a real browser** ([`game/tests_e2e.py`](game/tests_e2e.py), headless Chromium via Playwright against a live server): R gives a new layout and a replay link keeps the same one; walking into the exit escapes and saves the run (from two sides of a door, and with the slowest frames the game allows, using Playwright's fake clock); the entity goes around walls (never inside one) and catches you; a hit stuns it for 2 s; the radio's exit clue follows the route. Any JavaScript error on the page fails the test.
+
+The browser tests need the dev requirements. Without Playwright they are skipped locally; CI sets `E2E_REQUIRED=1`, so there they always run:
+```bash
+pip install -r requirements-dev.txt && python -m playwright install chromium
+python manage.py test game.tests_e2e
+```
 
 To score the real model on the evaluation set (needs a key; prints a scorecard, fails below 80%):
 ```bash
