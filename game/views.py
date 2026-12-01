@@ -12,7 +12,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
-from . import experiment, variants
+from . import experiment, levelgen, variants
 from .forms import RunForm
 from .models import Run
 
@@ -70,7 +70,18 @@ def play(request):
         seconds = max(1, min(600, int(request.GET.get("t", settings.DEMO_SECONDS))))
     except ValueError:
         seconds = settings.DEMO_SECONDS
-    return render(request, "game/play.html", {"demo_seconds": seconds, "theme": "theme-play"})
+    level = levelgen.generate(_seed_param(request.GET.get("seed")))
+    ctx = {"demo_seconds": seconds, "theme": "theme-play", "level": level.as_dict(), "seed": level.seed}
+    return render(request, "game/play.html", ctx)
+
+
+def _seed_param(raw):
+    """?seed=N replays layout N; anything missing or out of range gets a fresh random layout."""
+    try:
+        seed = int(raw)
+    except (TypeError, ValueError):
+        return levelgen.new_seed()
+    return seed if 0 <= seed <= levelgen.MAX_SEED else levelgen.new_seed()
 
 
 @require_POST
