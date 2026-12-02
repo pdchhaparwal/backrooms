@@ -216,7 +216,7 @@ export DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DBNAME"
 python manage.py test
 ```
 
-79 tests, all passing on Postgres (CI runs them on every pull request). No test calls the real LLM or any other outside service:
+80 tests, all passing on Postgres (CI runs them on every pull request). No test calls the real LLM or any other outside service:
 
 - **A/B counting rules:** one impression per visitor, reloads don't count, one click max, redirects keep the variant, GET on the click URL is rejected, CSRF works, both variants appear across visitors, wrong hash → 404
 - **Stats:** `preferred` uses click rate, not raw clicks; stats update live; empty database still returns valid JSON

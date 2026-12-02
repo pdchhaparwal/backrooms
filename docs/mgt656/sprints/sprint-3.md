@@ -20,12 +20,14 @@ Each story went on its own branch, with a pull request that says `Closes #N`, CI
   - The game tells the server which way the *route* to the exit heads (ahead, left, right or behind), and the radio turns that into veiled clues with no numbers.
   - 12 situations with mechanical checks run in the test suite on the fallback rules. `manage.py radio_eval` scores the real model on the same 12 situations.
 - **End-to-end browser tests** (PR [#23](https://github.com/pdchhaparwal/backrooms/pull/23)): Playwright drives the real game in headless Chromium in CI. It covers a new layout, escaping, the chase, the stun and the radio's clue (`game/tests_e2e.py`).
-- Tests: 55 → 79, all passing. None calls the real LLM.
+- **A/B page lists course nicknames** (PR [#24](https://github.com/pdchhaparwal/backrooms/pull/24)): all six members now appear on `/afcf5a1` by their 656.mba nickname instead of GitHub usernames (a Sprint 2 to-do), with a test that keeps it that way.
+- Tests: 55 → 80, all passing. None calls the real LLM.
 
-## What works on staging now (once #18–#21 are merged)
+## What works on staging and production now
+All of the above is merged into `main`, deployed to staging, and promoted to production (Dec 2).
 - Play from `/play/`. Each run is a new maze, the entity hunts you, and you escape through the EXIT door. Press H for a hint, which points toward the exit. The end screen shows ESCAPED, CAUGHT or THE TAPE RAN OUT, the layout number and a replay link.
 - Play Now lists each run's result and layout (with a replay link), and your best run.
-- Everything from Sprints 1–2 still works: accounts, the A/B page `/afcf5a1`, `/afcf5a1/stats`, `/experiment/` and `/healthz`.
+- Everything from Sprints 1–2 still works: accounts, the A/B page `/afcf5a1` (now listing our course nicknames), `/afcf5a1/stats`, `/experiment/` and `/healthz`.
 
 ## Working with our AI agent
 **What didn't work:** our tests passed while the game was broken twice, because the bugs were in browser timing and rendering that Django tests don't run.
