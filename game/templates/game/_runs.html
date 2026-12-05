@@ -14,3 +14,30 @@
     <p class="muted" id="no-runs">No runs yet. Your last 5 runs and your best will show up here.</p>
   {% endif %}
 </section>
+
+<section class="runs" id="leaderboard" aria-labelledby="leaderboard-title">
+  <h2 id="leaderboard-title">Top 10 Fastest Escapes</h2>
+
+  {% if leaderboard %}
+    <table>
+      <thead>
+        <tr>
+          <th>Rank</th>
+          <th>Player</th>
+          <th>Escape Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for run in leaderboard %}
+          <tr>
+            <td>{{ forloop.counter }}</td>
+            <td>{{ run.user.username }}</td>
+            <td>{{ run.seconds|floatformat:2 }}s</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">No successful escapes yet. Be the first!</p>
+  {% endif %}
+</section>

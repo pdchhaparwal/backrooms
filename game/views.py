@@ -8,6 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.views import LoginView
 from django.db import connection
+from django.db.models import OuterRef, Subquery
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
@@ -49,10 +50,27 @@ def home(request):
     """The 'Play Now' page."""
     v = variants.pick(request, "home")
     experiment.record_view(request, v)
+
+    best_escape = (
+        Run.objects.filter(
+            user_id=OuterRef("user_id"),
+            outcome=Run.ESCAPED,
+        )
+        .order_by("seconds", "created_at", "pk")
+        .values("pk")[:1]
+    )
+
+    leaderboard = (
+        Run.objects.filter(outcome=Run.ESCAPED)
+        .filter(pk=Subquery(best_escape))
+        .select_related("user")
+        .order_by("seconds", "created_at", "pk")[:10]
+    )
     ctx = {
         **variants.context(v),
         "recent_runs": Run.objects.filter(user=request.user)[:5],
         "best_run": Run.best_for(request.user),
+        "leaderboard": leaderboard,
     }
     return render(request, f"game/home_{v}.html", ctx)
 

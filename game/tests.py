@@ -174,6 +174,46 @@ class RunTests(TestCase):
         self.assertContains(r, 'id="no-runs"')
         self.assertIsNone(r.context["best_run"])
 
+    def test_fastest_escape_leaderboard(self):
+        from .models import Run
+
+        # Alice escapes twice. Only her faster run should count.
+        Run.objects.create(user=self.alice, outcome=Run.ESCAPED, seconds=20, distance=1)
+        Run.objects.create(user=self.alice, outcome=Run.ESCAPED, seconds=8, distance=1)
+
+        # A failed run must not appear, even if it has a lower time.
+        Run.objects.create(user=self.alice, outcome=Run.CAUGHT, seconds=1, distance=1)
+
+        # Bob has the fastest successful escape.
+        Run.objects.create(user=self.bob, outcome=Run.ESCAPED, seconds=6, distance=1)
+
+        # Add ten more players to test the Top 10 limit.
+        User = get_user_model()
+        for i in range(10):
+            player = User.objects.create_user(f"runner{i}", password="pw-12345678")
+            Run.objects.create(
+                user=player, outcome=Run.ESCAPED,
+                seconds=10 + i, distance=1,
+            )
+
+        expected = ["bob", "alice"] + [f"runner{i}" for i in range(8)]
+
+        # Both homepage designs must display the same leaderboard.
+        for variant in ("a", "b"):
+            with self.subTest(variant=variant):
+                response = self.client.get(f"/?v={variant}")
+                leaderboard = list(response.context["leaderboard"])
+
+                self.assertEqual(len(leaderboard), 10)
+                self.assertEqual(
+                    [run.user.username for run in leaderboard], expected
+                )
+                self.assertEqual(
+                    [run.seconds for run in leaderboard[:2]], [6, 8]
+                )
+                self.assertContains(response, 'id="leaderboard"')
+
+
     def test_play_page_has_save_hook(self):
         self.assertContains(self.client.get("/play/"), 'data-save-url="/runs/"')
 
