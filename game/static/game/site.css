@@ -93,3 +93,61 @@ body:has(.runs) .stage { place-items: start center; align-content: center; gap: 
 .keypanel span { min-width: 2.4rem; padding: .35rem .5rem; text-align: center; border: 1px solid #5a574a; border-bottom-width: 3px; border-radius: 4px; font-size: .8rem; transition: background .05s; }
 .keypanel span.on { background: #d9c97c; color: #111; border-color: #d9c97c; }
 .keypanel span.wide { min-width: 7rem; }
+
+/* Phone controls */
+.touch-controls {
+  display: none;
+}
+
+.touch-button {
+  min-width: 52px;
+  min-height: 52px;
+  border: 2px solid #d9c97c;
+  border-radius: 10px;
+  background: #29261d;
+  color: #fff;
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: bold;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.touch-button:active,
+.touch-button.pressed {
+  background: #d9c97c;
+  color: #111;
+}
+
+@media (pointer: coarse), (max-width: 600px) {
+  .touch-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+    gap: 12px;
+    margin: 12px 0;
+    width: 100%;
+  }
+
+  .touch-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 52px);
+    grid-template-rows: repeat(2, 52px);
+    gap: 6px;
+  }
+
+  .touch-up { grid-column: 2; grid-row: 1; }
+  .touch-left { grid-column: 1; grid-row: 2; }
+  .touch-down { grid-column: 2; grid-row: 2; }
+  .touch-right { grid-column: 3; grid-row: 2; }
+
+  .touch-attack {
+    font-size: .9rem;
+    padding: 0 10px;
+  }
+
+  .stage {
+    padding: .75rem .5rem;
+  }
+}
