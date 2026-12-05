@@ -39,3 +39,16 @@ Work in progress. Updated each sprint.
 
   One test uses Playwright's **fake clock** to feed the game its slowest allowed frames (50 ms each). That is the case where a wall stops the player furthest from the door, and it fails on our first escape check (checked by putting the old code back). Any JavaScript error on the page fails the test. Without Playwright installed the tests skip locally; CI sets `E2E_REQUIRED=1`, so a missing browser is a failure there, not a silent skip. These scenarios started as manual browser checks, which found two bugs the unit tests couldn't see: the mirrored "TIXE" sign and the frame-rate-dependent escape check.
 - **Not tested automatically:** how the canvas looks. The end-to-end tests check game state, not pixels, so a texture like the EXIT sign is still checked by eye. The real model's wording isn't tested in CI either (CI has no key, on purpose); `radio_eval` measures it on demand.
+
+## Sprint 4 testing additions
+
+Sprint 4 added three gameplay improvements and an A/B test fix. Each change was developed on its own branch, tested locally, and submitted through a pull request.
+
+- **A/B test fix (#26, PR #27):** Fixed a comparison that could produce the wrong winner when conversion rates rounded to the same displayed value. Added a regression test using rates that round similarly but differ before rounding. Merged into `main`.
+- **Mobile controls (#8, PR #28):** Added directional and attack buttons for smaller screens. Manually tested movement and attacks in Chrome's 390×844 mobile viewport. Added a Playwright browser test that checks movement, stopping, and attacking. This tests a mobile-sized layout with simulated pointer input, not a physical touchscreen.
+- **Accessibility (#9, PR #29):** Added persistent reduced-flicker and mute settings. Manually checked the lighting and audio behavior, preference persistence after refreshing, and the M keyboard shortcut. Added a Playwright test for saved preferences and keyboard interaction.
+- **Leaderboard (#10, PR #30):** Added the ten fastest successful escapes, limited to one entry per player. Added a Django test checking ranking order, duplicate players, failed runs, the Top 10 limit, and both homepage designs.
+
+After review fixes (the keyboard-focus regression, per-account settings via `POST /settings/`, the OS reduced-motion default, the public `/leaderboard/` page with dates and no email addresses), the combined build on `main` passes 94 tests in CI, 11 of them Playwright end-to-end tests. All three features were checked by hand on staging.
+
+The Sprint 4 work reinforced why we test in a real browser. Syntax checks and Django tests alone did not tell us whether mobile controls worked or whether browser preferences persisted. We also encountered an outdated JavaScript file being served locally, which required checking the actual browser response rather than changing otherwise correct application code.
