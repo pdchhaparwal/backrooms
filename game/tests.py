@@ -468,3 +468,57 @@ class PublicLeaderboardTests(TestCase):
         self.assertEqual(player_name("player1@example.com"), "player1")
         self.assertEqual(player_name("wanderer"), "wanderer")
         self.assertEqual(player_name("@weird"), "wanderer")
+
+
+class PlayerSettingsTests(TestCase):
+    """#9: accessibility settings are saved per account and rendered into the game page."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.alice = User.objects.create_user("alice-s", password="pw-12345678")
+        self.bob = User.objects.create_user("bob-s", password="pw-12345678")
+        self.client.force_login(self.alice)
+
+    def post(self, data, client=None):
+        import json
+
+        return (client or self.client).post("/settings/", json.dumps(data), content_type="application/json")
+
+    def test_saves_for_the_session_user_and_renders_on_the_play_page(self):
+        from .models import PlayerSettings
+
+        page = self.client.get("/play/")
+        self.assertContains(page, 'data-saved="false"')
+        self.assertNotContains(page, 'id="reduce-flicker" checked')
+
+        r = self.post({"reduce_flicker": True, "muted": True, "user": self.bob.pk})  # a smuggled user is ignored
+        self.assertEqual(r.json(), {"reduce_flicker": True, "muted": True})
+        self.assertEqual(PlayerSettings.objects.get().user, self.alice)
+
+        page = self.client.get("/play/")
+        self.assertContains(page, 'data-saved="true"')
+        self.assertContains(page, 'id="reduce-flicker" checked')
+        self.assertContains(page, 'id="mute-sound" checked')
+
+        # Another account keeps its own (default) settings.
+        self.client.force_login(self.bob)
+        self.assertNotContains(self.client.get("/play/"), 'id="mute-sound" checked')
+
+    def test_partial_update_keeps_the_other_setting(self):
+        self.post({"reduce_flicker": True, "muted": True})
+        self.assertEqual(self.post({"muted": False}).json(), {"reduce_flicker": True, "muted": False})
+
+    def test_rejects_bad_input(self):
+        for bad in ({}, {"other": True}, {"muted": "yes"}, {"reduce_flicker": 1}, [True]):
+            self.assertEqual(self.post(bad).status_code, 400, bad)
+        self.assertEqual(self.client.post("/settings/", "nope", content_type="application/json").status_code, 400)
+
+    def test_login_post_and_csrf_required(self):
+        from django.test import Client
+
+        self.assertEqual(self.client.get("/settings/").status_code, 405)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.alice)
+        self.assertEqual(self.post({"muted": True}, client=strict).status_code, 403)
+        self.client.logout()
+        self.assertIn(self.post({"muted": True}).status_code, (401, 403))

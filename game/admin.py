@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import PlayNowStart, PlayNowView, Run
+from .models import PlayerSettings, PlayNowStart, PlayNowView, Run
 
 
 @admin.register(Run)
@@ -21,3 +21,8 @@ class PlayNowViewAdmin(admin.ModelAdmin):
 class PlayNowStartAdmin(admin.ModelAdmin):
     list_display = ("view", "created_at")
     list_filter = ("view__variant",)
+
+
+@admin.register(PlayerSettings)
+class PlayerSettingsAdmin(admin.ModelAdmin):
+    list_display = ("user", "reduce_flicker", "muted", "updated_at")

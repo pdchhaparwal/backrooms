@@ -81,3 +81,15 @@ class PlayNowStart(models.Model):
 
     def __str__(self):
         return f"{self.view.visitor_id} started a run (variant {self.view.variant.upper()})"
+
+
+class PlayerSettings(models.Model):
+    """Accessibility settings (#9), saved per account so they follow the player across devices."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="game_settings")
+    reduce_flicker = models.BooleanField(default=False)
+    muted = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.user}: reduce_flicker={self.reduce_flicker} muted={self.muted}"
