@@ -199,6 +199,41 @@
   });
   window.addEventListener('keyup', (e) => { held.delete(e.code); lightKey(e.code, false); });
   window.addEventListener('blur', () => { held.clear(); document.querySelectorAll('.keypanel .on').forEach((el) => el.classList.remove('on')); });
+   // Touchscreen controls for phones
+  document.querySelectorAll('.touch-button').forEach((button) => {
+    const code = button.dataset.key;
+    const action = KEYMAP[code];
+    if (!action) return;
+
+    const release = () => {
+      held.delete(code);
+      button.classList.remove('pressed');
+      lightKey(code, false);
+    };
+
+    button.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (state === 'over') return;
+      if (state === 'ready') start();
+
+      stats.tested.add(code);
+      button.classList.add('pressed');
+      lightKey(code, true);
+
+      if (action === 'attack') {
+        attack();
+      } else {
+        held.add(code);
+      }
+
+      button.setPointerCapture(e.pointerId);
+    });
+
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', release);
+    button.addEventListener('lostpointercapture', release);
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
   ui.again.addEventListener('click', newRun);
 
   // Every run gets a new layout: reload /play/ without a seed. A replay link

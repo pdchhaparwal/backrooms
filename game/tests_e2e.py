@@ -229,3 +229,39 @@ class GameInBrowserTests(StaticLiveServerTestCase):
             self.page.evaluate("localStorage.getItem('backrooms-muted')"),
             "true",
         )
+
+    def test_mobile_controls_move_stop_and_attack(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.play(SEED)
+        self.place(player=(22.5, 13.5, 0), entity=(28.5, 2.5))
+
+        forward = self.page.locator(".touch-up")
+        self.assertTrue(forward.is_visible())
+        self.assertTrue(self.page.locator(".touch-attack").is_visible())
+
+        self.assertTrue(self.page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        ))
+
+        box = forward.bounding_box()
+        self.assertIsNotNone(box)
+        self.page.mouse.move(
+            box["x"] + box["width"] / 2,
+            box["y"] + box["height"] / 2,
+        )
+
+        before = self.game("B.player.x")
+        self.page.mouse.down()
+        self.page.wait_for_timeout(300)
+        after = self.game("B.player.x")
+        self.assertGreater(after, before + 0.05)
+
+        self.page.mouse.up()
+        released_at = self.game("B.player.x")
+        self.page.wait_for_timeout(150)
+        self.assertAlmostEqual(
+            self.game("B.player.x"), released_at, delta=0.03
+        )
+
+        self.page.locator(".touch-attack").click()
+        self.assertEqual(self.game("B.stats.attacks"), 1)
