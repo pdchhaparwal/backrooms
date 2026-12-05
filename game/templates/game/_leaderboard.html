@@ -1,0 +1,24 @@
+{% load game_extras %}
+<section class="runs" id="leaderboard" aria-labelledby="leaderboard-title">
+  <h2 id="leaderboard-title">Top 10 Fastest Escapes</h2>
+  {% if leaderboard %}
+    <table>
+      <thead>
+        <tr><th>Rank</th><th>Player</th><th>Escape time</th><th>Date</th></tr>
+      </thead>
+      <tbody>
+        {% for run in leaderboard %}
+          <tr>
+            <td>{{ forloop.counter }}</td>
+            <td>{{ run.user.username|player_name }}</td>
+            <td>{{ run.seconds|floatformat:2 }}s</td>
+            <td>{{ run.created_at|date:"M j, Y" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">No successful escapes yet. Be the first!</p>
+  {% endif %}
+  {% if show_full_link %}<p class="muted"><a href="{% url 'leaderboard' %}">Public leaderboard page</a></p>{% endif %}
+</section>

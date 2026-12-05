@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.db import models
-from django.db.models import Case, F, IntegerField, Value, When
+from django.db.models import Case, F, IntegerField, OuterRef, Subquery, Value, When
 
 
 class Run(models.Model):
@@ -36,6 +36,20 @@ class Run(models.Model):
         return cls.ranked().filter(user=user).first()
 
     @classmethod
+    def leaderboard(cls, limit=10):
+        """Fastest escapes (#10): each player's single fastest escape, fastest first."""
+        best_escape = (
+            cls.objects.filter(user_id=OuterRef("user_id"), outcome=cls.ESCAPED)
+            .order_by("seconds", "created_at", "pk")
+            .values("pk")[:1]
+        )
+        return (
+            cls.objects.filter(outcome=cls.ESCAPED, pk=Subquery(best_escape))
+            .select_related("user")
+            .order_by("seconds", "created_at", "pk")[:limit]
+        )
+
+    @classmethod
     def ranked(cls):
         """Runs in best-first order (see BEST_ORDER)."""
         escaped = When(outcome=cls.ESCAPED, then=Value(1))
@@ -67,3 +81,15 @@ class PlayNowStart(models.Model):
 
     def __str__(self):
         return f"{self.view.visitor_id} started a run (variant {self.view.variant.upper()})"
+
+
+class PlayerSettings(models.Model):
+    """Accessibility settings (#9), saved per account so they follow the player across devices."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="game_settings")
+    reduce_flicker = models.BooleanField(default=False)
+    muted = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.user}: reduce_flicker={self.reduce_flicker} muted={self.muted}"

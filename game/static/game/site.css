@@ -87,9 +87,120 @@ body:has(.runs) .stage { place-items: start center; align-content: center; gap: 
 .radio { margin: .7rem 0 0; padding: .55rem .8rem; border: 1px dashed #5a574a; font-size: .9rem; min-height: 2.6rem; }
 .radio-tag { color: #0b0b09; background: #d9c97c; padding: 0 .35rem; font-weight: bold; letter-spacing: .15em; margin-right: .3rem; }
 .radio.waiting #radio-text { animation: blink 1s steps(1) infinite; }
+.game-wrap:has(#reduce-flicker:checked) .radio.waiting #radio-text {
+  animation: none;
+}
 .journal { max-width: 34rem; margin: .6rem auto 0; text-align: left; font-style: italic; color: #f5e88a; font-size: .9rem; }
 .journal b { font-style: normal; letter-spacing: .15em; }
 .keypanel { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; margin-top: .9rem; }
 .keypanel span { min-width: 2.4rem; padding: .35rem .5rem; text-align: center; border: 1px solid #5a574a; border-bottom-width: 3px; border-radius: 4px; font-size: .8rem; transition: background .05s; }
 .keypanel span.on { background: #d9c97c; color: #111; border-color: #d9c97c; }
 .keypanel span.wide { min-width: 7rem; }
+
+/* ---------- Accessibility settings ---------- */
+.accessibility-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0.8rem 0 0;
+  padding: 0.7rem 1rem;
+  border: 1px solid #5a574a;
+  color: #e8e2c4;
+}
+
+.accessibility-settings legend {
+  padding: 0 0.4rem;
+  color: #d9c97c;
+  font-size: 0.85rem;
+  font-weight: bold;
+  letter-spacing: 0.08em;
+}
+
+.accessibility-settings label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  cursor: pointer;
+  font-size: 0.85rem;
+  letter-spacing: 0.03em;
+}
+
+.accessibility-settings input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #d9c97c;
+  cursor: pointer;
+}
+
+.accessibility-settings input:focus-visible {
+  outline: 2px solid #f5e88a;
+  outline-offset: 3px;
+}
+
+/* Phone controls */
+.touch-controls {
+  display: none;
+}
+
+.touch-button {
+  min-width: 52px;
+  min-height: 52px;
+  border: 2px solid #d9c97c;
+  border-radius: 10px;
+  background: #29261d;
+  color: #fff;
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: bold;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.touch-button:active,
+.touch-button.pressed {
+  background: #d9c97c;
+  color: #111;
+}
+
+@media (pointer: coarse), (max-width: 600px) {
+  .touch-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+    gap: 12px;
+    margin: 12px 0;
+    width: 100%;
+  }
+
+  .touch-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 52px);
+    grid-template-rows: repeat(2, 52px);
+    gap: 6px;
+  }
+
+  .touch-up { grid-column: 2; grid-row: 1; }
+  .touch-left { grid-column: 1; grid-row: 2; }
+  .touch-down { grid-column: 2; grid-row: 2; }
+  .touch-right { grid-column: 3; grid-row: 2; }
+
+  .touch-actions { display: flex; flex-direction: column; gap: 6px; }
+
+  .touch-attack,
+  .touch-radio {
+    font-size: .9rem;
+    padding: 0 10px;
+  }
+
+  .stage {
+    padding: .75rem .5rem;
+  }
+}
+
+/* Respect the OS reduced-motion setting everywhere (#9): no flicker, blinking or buzzing animations. */
+@media (prefers-reduced-motion: reduce) {
+  .theme-a .hero h1, .vhs-rec, .theme-b .cursor, .radio.waiting #radio-text { animation: none; }
+}

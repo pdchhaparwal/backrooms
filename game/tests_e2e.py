@@ -183,3 +183,121 @@ class GameInBrowserTests(StaticLiveServerTestCase):
         self.page.wait_for_function("document.getElementById('radio-text').textContent.includes('left')")
         message = RadioMessage.objects.get()
         self.assertEqual((message.situation["exit_way"], message.source), ("left", "fallback"))
+
+
+    # ---- accessibility settings (#9) ----
+    def settings_row(self):
+        from .models import PlayerSettings
+
+        return PlayerSettings.objects.filter(user=self.user).first()
+
+    def toggle_and_wait_for_save(self, action):
+        with self.page.expect_response(lambda r: "/settings/" in r.url and r.request.method == "POST") as saved:
+            action()
+        self.assertEqual(saved.value.status, 200)
+
+    def test_accessibility_settings_are_saved_per_account(self):
+        self.play(SEED)
+        flicker = self.page.locator("#reduce-flicker")
+        mute = self.page.locator("#mute-sound")
+
+        # Off by default, nothing saved yet.
+        self.assertFalse(flicker.is_checked())
+        self.assertFalse(mute.is_checked())
+        self.assertIsNone(self.settings_row())
+
+        # Ticking a box saves it on the server for this account.
+        self.toggle_and_wait_for_save(flicker.check)
+        self.toggle_and_wait_for_save(mute.check)
+        row = self.settings_row()
+        self.assertEqual((row.reduce_flicker, row.muted), (True, True))
+
+        # A different browser (a new context, same account) gets the same settings.
+        other = self.browser.new_context()
+        self.addCleanup(other.close)
+        other.add_cookies([{"name": "sessionid", "value": self.client.cookies["sessionid"].value, "url": self.live_server_url}])
+        page = other.new_page()
+        page.goto(f"{self.live_server_url}/play/?seed={SEED}")
+        page.wait_for_function("window.__backrooms && window.__backrooms.state === 'ready'")
+        self.assertTrue(page.locator("#reduce-flicker").is_checked())
+        self.assertTrue(page.locator("#mute-sound").is_checked())
+
+        # Space toggles a focused checkbox and does not start the game.
+        mute.focus()
+        self.toggle_and_wait_for_save(lambda: self.page.keyboard.press("Space"))
+        self.assertFalse(mute.is_checked())
+        self.assertEqual(self.game("B.state"), "ready")
+
+        # M still toggles mute (and saves it), even with the checkbox focused.
+        self.toggle_and_wait_for_save(lambda: self.page.keyboard.press("KeyM"))
+        self.assertTrue(mute.is_checked())
+        self.assertTrue(self.settings_row().muted)
+
+    def test_game_keys_still_work_after_ticking_a_setting(self):
+        # Regression: a focused checkbox used to swallow every key, so W did nothing
+        # until the player clicked somewhere else.
+        self.play(SEED)
+        self.place(player=(22.5, 13.5, 0), entity=(28.5, 2.5))
+        self.toggle_and_wait_for_save(self.page.locator("#reduce-flicker").check)
+        self.assertEqual(self.page.evaluate("document.activeElement.id"), "reduce-flicker")
+        before = self.game("B.player.x")
+        self.page.keyboard.down("KeyW")
+        self.page.wait_for_timeout(300)
+        self.page.keyboard.up("KeyW")
+        self.assertEqual(self.game("B.state"), "running")
+        self.assertGreater(self.game("B.player.x"), before + 0.05)
+
+    def test_os_reduced_motion_turns_flicker_off_until_the_player_chooses(self):
+        self.page.emulate_media(reduced_motion="reduce")
+        self.play(SEED)
+        self.assertTrue(self.page.locator("#reduce-flicker").is_checked())
+        # Once the player has saved a choice, that choice wins over the OS setting.
+        self.toggle_and_wait_for_save(self.page.locator("#reduce-flicker").uncheck)
+        self.play(SEED)
+        self.assertFalse(self.page.locator("#reduce-flicker").is_checked())
+
+    def test_radio_touch_button_asks_for_a_hint(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.play(SEED)
+        radio = self.page.locator(".touch-radio")
+        self.assertTrue(radio.is_visible())
+        with self.page.expect_response(lambda r: "/assistant/radio/" in r.url):
+            radio.dispatch_event("pointerdown")
+        self.page.wait_for_function("!document.getElementById('radio').classList.contains('waiting')")
+        self.assertNotIn("Press H", self.page.inner_text("#radio-text"))
+
+    def test_mobile_controls_move_stop_and_attack(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.play(SEED)
+        self.place(player=(22.5, 13.5, 0), entity=(28.5, 2.5))
+
+        forward = self.page.locator(".touch-up")
+        self.assertTrue(forward.is_visible())
+        self.assertTrue(self.page.locator(".touch-attack").is_visible())
+
+        self.assertTrue(self.page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        ))
+
+        box = forward.bounding_box()
+        self.assertIsNotNone(box)
+        self.page.mouse.move(
+            box["x"] + box["width"] / 2,
+            box["y"] + box["height"] / 2,
+        )
+
+        before = self.game("B.player.x")
+        self.page.mouse.down()
+        self.page.wait_for_timeout(300)
+        after = self.game("B.player.x")
+        self.assertGreater(after, before + 0.05)
+
+        self.page.mouse.up()
+        released_at = self.game("B.player.x")
+        self.page.wait_for_timeout(150)
+        self.assertAlmostEqual(
+            self.game("B.player.x"), released_at, delta=0.03
+        )
+
+        self.page.locator(".touch-attack").click()
+        self.assertEqual(self.game("B.stats.attacks"), 1)

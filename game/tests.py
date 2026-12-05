@@ -174,6 +174,46 @@ class RunTests(TestCase):
         self.assertContains(r, 'id="no-runs"')
         self.assertIsNone(r.context["best_run"])
 
+    def test_fastest_escape_leaderboard(self):
+        from .models import Run
+
+        # Alice escapes twice. Only her faster run should count.
+        Run.objects.create(user=self.alice, outcome=Run.ESCAPED, seconds=20, distance=1)
+        Run.objects.create(user=self.alice, outcome=Run.ESCAPED, seconds=8, distance=1)
+
+        # A failed run must not appear, even if it has a lower time.
+        Run.objects.create(user=self.alice, outcome=Run.CAUGHT, seconds=1, distance=1)
+
+        # Bob has the fastest successful escape.
+        Run.objects.create(user=self.bob, outcome=Run.ESCAPED, seconds=6, distance=1)
+
+        # Add ten more players to test the Top 10 limit.
+        User = get_user_model()
+        for i in range(10):
+            player = User.objects.create_user(f"runner{i}", password="pw-12345678")
+            Run.objects.create(
+                user=player, outcome=Run.ESCAPED,
+                seconds=10 + i, distance=1,
+            )
+
+        expected = ["bob", "alice"] + [f"runner{i}" for i in range(8)]
+
+        # Both homepage designs must display the same leaderboard.
+        for variant in ("a", "b"):
+            with self.subTest(variant=variant):
+                response = self.client.get(f"/?v={variant}")
+                leaderboard = list(response.context["leaderboard"])
+
+                self.assertEqual(len(leaderboard), 10)
+                self.assertEqual(
+                    [run.user.username for run in leaderboard], expected
+                )
+                self.assertEqual(
+                    [run.seconds for run in leaderboard[:2]], [6, 8]
+                )
+                self.assertContains(response, 'id="leaderboard"')
+
+
     def test_play_page_has_save_hook(self):
         self.assertContains(self.client.get("/play/"), 'data-save-url="/runs/"')
 
@@ -392,3 +432,93 @@ class EntityChaseTests(TestCase):
             level = generate(seed)
             walls = [[c != "." for c in row] for row in level.rows]
             self.assertIn(level.entity, distances(walls, level.start), seed)
+
+
+class PublicLeaderboardTests(TestCase):
+    """#10: a public page with the top 10 escapes (name, time, date); never an email address."""
+
+    def setUp(self):
+        from .models import Run
+
+        User = get_user_model()
+        self.fast = User.objects.create_user("speedy@example.com", password="pw-12345678")
+        slow = User.objects.create_user("slowpoke", password="pw-12345678")
+        Run.objects.create(user=self.fast, outcome=Run.ESCAPED, seconds=7.25, distance=1)
+        Run.objects.create(user=slow, outcome=Run.ESCAPED, seconds=30, distance=1)
+        Run.objects.create(user=slow, outcome=Run.TIMEOUT, seconds=1, distance=1)
+
+    def test_public_without_login_with_dates_and_no_emails(self):
+        r = self.client.get("/leaderboard/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([run.user.username for run in r.context["leaderboard"]], ["speedy@example.com", "slowpoke"])
+        self.assertContains(r, "<th>Date</th>", html=False)
+        self.assertContains(r, "7.25s")
+        self.assertContains(r, "<td>speedy</td>", html=False)
+        self.assertNotContains(r, "@example.com")
+
+    def test_home_page_links_to_it_and_hides_emails(self):
+        self.client.force_login(self.fast)
+        r = self.client.get("/?v=a")
+        self.assertContains(r, 'href="/leaderboard/"')
+        self.assertContains(r, "<td>speedy</td>", html=False)
+
+    def test_player_name_filter(self):
+        from .templatetags.game_extras import player_name
+
+        self.assertEqual(player_name("player1@example.com"), "player1")
+        self.assertEqual(player_name("wanderer"), "wanderer")
+        self.assertEqual(player_name("@weird"), "wanderer")
+
+
+class PlayerSettingsTests(TestCase):
+    """#9: accessibility settings are saved per account and rendered into the game page."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.alice = User.objects.create_user("alice-s", password="pw-12345678")
+        self.bob = User.objects.create_user("bob-s", password="pw-12345678")
+        self.client.force_login(self.alice)
+
+    def post(self, data, client=None):
+        import json
+
+        return (client or self.client).post("/settings/", json.dumps(data), content_type="application/json")
+
+    def test_saves_for_the_session_user_and_renders_on_the_play_page(self):
+        from .models import PlayerSettings
+
+        page = self.client.get("/play/")
+        self.assertContains(page, 'data-saved="false"')
+        self.assertNotContains(page, 'id="reduce-flicker" checked')
+
+        r = self.post({"reduce_flicker": True, "muted": True, "user": self.bob.pk})  # a smuggled user is ignored
+        self.assertEqual(r.json(), {"reduce_flicker": True, "muted": True})
+        self.assertEqual(PlayerSettings.objects.get().user, self.alice)
+
+        page = self.client.get("/play/")
+        self.assertContains(page, 'data-saved="true"')
+        self.assertContains(page, 'id="reduce-flicker" checked')
+        self.assertContains(page, 'id="mute-sound" checked')
+
+        # Another account keeps its own (default) settings.
+        self.client.force_login(self.bob)
+        self.assertNotContains(self.client.get("/play/"), 'id="mute-sound" checked')
+
+    def test_partial_update_keeps_the_other_setting(self):
+        self.post({"reduce_flicker": True, "muted": True})
+        self.assertEqual(self.post({"muted": False}).json(), {"reduce_flicker": True, "muted": False})
+
+    def test_rejects_bad_input(self):
+        for bad in ({}, {"other": True}, {"muted": "yes"}, {"reduce_flicker": 1}, [True]):
+            self.assertEqual(self.post(bad).status_code, 400, bad)
+        self.assertEqual(self.client.post("/settings/", "nope", content_type="application/json").status_code, 400)
+
+    def test_login_post_and_csrf_required(self):
+        from django.test import Client
+
+        self.assertEqual(self.client.get("/settings/").status_code, 405)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.alice)
+        self.assertEqual(self.post({"muted": True}, client=strict).status_code, 403)
+        self.client.logout()
+        self.assertIn(self.post({"muted": True}).status_code, (401, 403))
