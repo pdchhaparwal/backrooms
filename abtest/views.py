@@ -76,6 +76,9 @@ def _summary():
 @require_GET
 def stats(request):
     data = _summary()
-    # Preferred = higher click-through rate; ties (including no data) go to "kudos".
-    preferred = "thanks" if data["thanks"]["click_rate"] > data["kudos"]["click_rate"] else "kudos"
+    kudos = data["kudos"]
+    thanks = data["thanks"]
+    kudos_rate = kudos["clicks"] / kudos["impressions"] if kudos["impressions"] else 0
+    thanks_rate = thanks["clicks"] / thanks["impressions"] if thanks["impressions"] else 0
+    preferred = "thanks" if thanks_rate > kudos_rate else "kudos"
     return JsonResponse({"preferred": preferred, **data})
