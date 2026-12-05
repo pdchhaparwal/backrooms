@@ -184,9 +184,10 @@
 
 
   window.addEventListener('keydown', (e) => {
-    if (e.target?.closest?.('input, button, select, textarea')) return;
+    // A focused checkbox or button keeps Space/Enter (to toggle or press it).
+    // Every other key still drives the game, so ticking a setting never "freezes" it.
+    if ((e.code === 'Space' || e.code === 'Enter') && e.target?.closest?.('input, button, select, textarea, a')) return;
     const action = KEYMAP[e.code];
-
     if (action || e.code === 'KeyR' || e.code === 'KeyM' || e.code === 'KeyH') e.preventDefault();
     lightKey(e.code, true);
     if (e.code === 'KeyR') { newRun(); return; }
@@ -234,6 +235,14 @@
     button.addEventListener('lostpointercapture', release);
     button.addEventListener('contextmenu', (e) => e.preventDefault());
   });
+  // The RADIO touch button does what H does on a keyboard.
+  const radioButton = document.querySelector('.touch-radio');
+  if (radioButton) {
+    radioButton.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      askRadio(state === 'over' ? 'ended' : 'running');
+    });
+  }
   ui.again.addEventListener('click', newRun);
 
   // Every run gets a new layout: reload /play/ without a seed. A replay link
@@ -278,25 +287,22 @@
     return moved;
   }
 
+  // ---- accessibility settings (#9): saved per account on the server ----
+  // The page renders each player's saved choices into the checkboxes. A player who has
+  // never saved any gets "reduce flicker" on if their OS asks for reduced motion.
+  const settingsBox = document.querySelector('.accessibility-settings');
   const reduceFlickerCheckbox = document.getElementById('reduce-flicker');
+  const prefersReducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (settingsBox && settingsBox.dataset.saved !== 'true' && prefersReducedMotion) reduceFlickerCheckbox.checked = true;
 
-  try {
-    reduceFlickerCheckbox.checked =
-      localStorage.getItem('backrooms-reduce-flicker') === 'true';
-  } catch (_) {
-    // Continue with the default setting if storage is unavailable.
+  function saveSettings() {
+    if (!settingsBox) return;
+    post(settingsBox.dataset.url, { reduce_flicker: reduceFlickerCheckbox.checked, muted: muteSoundCheckbox.checked })
+      .then(() => { settingsBox.dataset.saved = 'true'; })
+      .catch(() => { flash('could not save settings'); });
   }
 
-  reduceFlickerCheckbox.addEventListener('change', () => {
-    try {
-      localStorage.setItem(
-        'backrooms-reduce-flicker',
-        String(reduceFlickerCheckbox.checked)
-      );
-    } catch (_) {
-      // The setting still works for the current page.
-    }
-  });
+  reduceFlickerCheckbox.addEventListener('change', saveSettings);
 
 
   function update(dt) {
@@ -308,7 +314,7 @@
 
 
     // Fluorescent flicker (optional for accessibility)
-    if (document.getElementById('reduce-flicker').checked) {
+    if (reduceFlickerCheckbox.checked) {
       flicker = 1;
     } else {
       flickerT -= dt;
@@ -643,30 +649,20 @@
     muted = value;
     muteSoundCheckbox.checked = muted;
     if (audio) audio.gain.gain.value = muted ? 0 : 0.03;
-
-    try {
-      localStorage.setItem('backrooms-muted', String(muted));
-    } catch (_) {
-      // Sound setting still works if storage is unavailable.
-    }
   }
 
   function toggleMute() {
     setMuted(!muted);
+    saveSettings();
     flash(muted ? 'muted' : 'sound on');
   }
 
   muteSoundCheckbox.addEventListener('change', () => {
     setMuted(muteSoundCheckbox.checked);
+    saveSettings();
   });
 
-  try {
-    if (localStorage.getItem('backrooms-muted') === 'true') {
-      setMuted(true);
-    }
-  } catch (_) {
-    // Keep sound on by default if storage is unavailable.
-  }
+  setMuted(muteSoundCheckbox.checked);  // the saved choice, rendered by the server
 
 
   // ---- loop ----

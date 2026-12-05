@@ -187,7 +187,10 @@ body:has(.runs) .stage { place-items: start center; align-content: center; gap: 
   .touch-down { grid-column: 2; grid-row: 2; }
   .touch-right { grid-column: 3; grid-row: 2; }
 
-  .touch-attack {
+  .touch-actions { display: flex; flex-direction: column; gap: 6px; }
+
+  .touch-attack,
+  .touch-radio {
     font-size: .9rem;
     padding: 0 10px;
   }
@@ -195,4 +198,9 @@ body:has(.runs) .stage { place-items: start center; align-content: center; gap: 
   .stage {
     padding: .75rem .5rem;
   }
+}
+
+/* Respect the OS reduced-motion setting everywhere (#9): no flicker, blinking or buzzing animations. */
+@media (prefers-reduced-motion: reduce) {
+  .theme-a .hero h1, .vhs-rec, .theme-b .cursor, .radio.waiting #radio-text { animation: none; }
 }
