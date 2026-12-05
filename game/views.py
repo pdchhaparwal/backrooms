@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST
 
 from . import experiment, levelgen, variants
 from .forms import RunForm
-from .models import Run
+from .models import PlayerSettings, Run
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,11 @@ def play(request):
     except ValueError:
         seconds = settings.DEMO_SECONDS
     level = levelgen.generate(_seed_param(request.GET.get("seed")))
-    ctx = {"demo_seconds": seconds, "theme": "theme-play", "level": level.as_dict(), "seed": level.seed}
+    saved = PlayerSettings.objects.filter(user=request.user).first()
+    ctx = {
+        "demo_seconds": seconds, "theme": "theme-play", "level": level.as_dict(), "seed": level.seed,
+        "player_settings": saved or PlayerSettings(), "settings_saved": saved is not None,
+    }
     return render(request, "game/play.html", ctx)
 
 
@@ -82,6 +86,28 @@ def _seed_param(raw):
     except (TypeError, ValueError):
         return levelgen.new_seed()
     return seed if 0 <= seed <= levelgen.MAX_SEED else levelgen.new_seed()
+
+
+@require_POST
+def save_settings(request):
+    """Save the player's accessibility settings (#9): JSON {"reduce_flicker": bool, "muted": bool}."""
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "login required"}, status=401)
+    try:
+        payload = json.loads(request.body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse({"error": "invalid JSON"}, status=400)
+    fields = ("reduce_flicker", "muted")
+    if not isinstance(payload, dict) or not any(f in payload for f in fields):
+        return JsonResponse({"error": "expected reduce_flicker and/or muted"}, status=400)
+    if any(f in payload and not isinstance(payload[f], bool) for f in fields):
+        return JsonResponse({"error": "settings must be true or false"}, status=400)
+    obj, _ = PlayerSettings.objects.get_or_create(user=request.user)  # always the session user
+    for f in fields:
+        if f in payload:
+            setattr(obj, f, payload[f])
+    obj.save()
+    return JsonResponse({"reduce_flicker": obj.reduce_flicker, "muted": obj.muted})
 
 
 @require_POST

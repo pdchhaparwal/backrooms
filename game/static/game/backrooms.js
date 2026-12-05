@@ -182,7 +182,11 @@
     if (el) el.classList.toggle('on', on);
   }
 
+
   window.addEventListener('keydown', (e) => {
+    // A focused checkbox or button keeps Space/Enter (to toggle or press it).
+    // Every other key still drives the game, so ticking a setting never "freezes" it.
+    if ((e.code === 'Space' || e.code === 'Enter') && e.target?.closest?.('input, button, select, textarea, a')) return;
     const action = KEYMAP[e.code];
     if (action || e.code === 'KeyR' || e.code === 'KeyM' || e.code === 'KeyH') e.preventDefault();
     lightKey(e.code, true);
@@ -231,6 +235,14 @@
     button.addEventListener('lostpointercapture', release);
     button.addEventListener('contextmenu', (e) => e.preventDefault());
   });
+  // The RADIO touch button does what H does on a keyboard.
+  const radioButton = document.querySelector('.touch-radio');
+  if (radioButton) {
+    radioButton.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      askRadio(state === 'over' ? 'ended' : 'running');
+    });
+  }
   ui.again.addEventListener('click', newRun);
 
   // Every run gets a new layout: reload /play/ without a seed. A replay link
@@ -275,6 +287,24 @@
     return moved;
   }
 
+  // ---- accessibility settings (#9): saved per account on the server ----
+  // The page renders each player's saved choices into the checkboxes. A player who has
+  // never saved any gets "reduce flicker" on if their OS asks for reduced motion.
+  const settingsBox = document.querySelector('.accessibility-settings');
+  const reduceFlickerCheckbox = document.getElementById('reduce-flicker');
+  const prefersReducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (settingsBox && settingsBox.dataset.saved !== 'true' && prefersReducedMotion) reduceFlickerCheckbox.checked = true;
+
+  function saveSettings() {
+    if (!settingsBox) return;
+    post(settingsBox.dataset.url, { reduce_flicker: reduceFlickerCheckbox.checked, muted: muteSoundCheckbox.checked })
+      .then(() => { settingsBox.dataset.saved = 'true'; })
+      .catch(() => { flash('could not save settings'); });
+  }
+
+  reduceFlickerCheckbox.addEventListener('change', saveSettings);
+
+
   function update(dt) {
     attackT = Math.max(0, attackT - dt);
     touchT = Math.max(0, touchT - dt);
@@ -282,12 +312,18 @@
     ent.stunT = Math.max(0, ent.stunT - dt);
     if (msgT > 0 && (msgT -= dt) <= 0) ui.msg.textContent = '';
 
-    // fluorescent flicker
-    flickerT -= dt;
-    if (flickerT <= 0) {
-      flicker = Math.random() < 0.12 ? 0.55 + Math.random() * 0.25 : 1;
-      flickerT = flicker < 1 ? 0.05 + Math.random() * 0.08 : 0.3 + Math.random() * 1.2;
+
+    // Fluorescent flicker (optional for accessibility)
+    if (reduceFlickerCheckbox.checked) {
+      flicker = 1;
+    } else {
+      flickerT -= dt;
+      if (flickerT <= 0) {
+        flicker = Math.random() < 0.12 ? 0.55 + Math.random() * 0.25 : 1;
+        flickerT = flicker < 1 ? 0.05 + Math.random() * 0.08 : 0.3 + Math.random() * 1.2;
+      }
     }
+
 
     if (state !== 'running') return;
 
@@ -546,7 +582,10 @@
         const h = (0.95 * H) / tY, w = h * 0.55;
         const top = bottom - h, left = screenX - w / 2;
         const s = shade(tY);
-        const fade = ent.stunT > 0 ? 0.55 + 0.25 * Math.sin(ent.stunT * 40) : 1;  // stunned: it flickers
+        const fade = reduceFlickerCheckbox.checked
+          ? 1
+          : (ent.stunT > 0 ? 0.55 + 0.25 * Math.sin(ent.stunT * 40) : 1);
+
         for (let x = Math.max(0, Math.floor(left)); x < Math.min(W, Math.ceil(left + w)); x++) {
           if (tY >= zbuf[x]) continue;
           const u = (x - left) / w;
@@ -602,11 +641,29 @@
       audio = { ac, gain };
     } catch (_) { /* audio is optional */ }
   }
-  function toggleMute() {
-    muted = !muted;
+
+
+  const muteSoundCheckbox = document.getElementById('mute-sound');
+
+  function setMuted(value) {
+    muted = value;
+    muteSoundCheckbox.checked = muted;
     if (audio) audio.gain.gain.value = muted ? 0 : 0.03;
+  }
+
+  function toggleMute() {
+    setMuted(!muted);
+    saveSettings();
     flash(muted ? 'muted' : 'sound on');
   }
+
+  muteSoundCheckbox.addEventListener('change', () => {
+    setMuted(muteSoundCheckbox.checked);
+    saveSettings();
+  });
+
+  setMuted(muteSoundCheckbox.checked);  // the saved choice, rendered by the server
+
 
   // ---- loop ----
   reset();
