@@ -49,6 +49,6 @@ Sprint 4 added three gameplay improvements and an A/B test fix. Each change was 
 - **Accessibility (#9, PR #29):** Added persistent reduced-flicker and mute settings. Manually checked the lighting and audio behavior, preference persistence after refreshing, and the M keyboard shortcut. Added a Playwright test for saved preferences and keyboard interaction.
 - **Leaderboard (#10, PR #30):** Added the ten fastest successful escapes, limited to one entry per player. Added a Django test checking ranking order, duplicate players, failed runs, the Top 10 limit, and both homepage designs.
 
-Each feature branch passed its local test suite (82 tests). The three gameplay PRs were submitted for teammate review. We still need to merge them, run the combined suite, and verify the resulting build on staging and production.
+After review fixes (the keyboard-focus regression, per-account settings via `POST /settings/`, the OS reduced-motion default, the public `/leaderboard/` page with dates and no email addresses), the combined build on `main` passes 94 tests in CI, 11 of them Playwright end-to-end tests. All three features were checked by hand on staging.
 
 The Sprint 4 work reinforced why we test in a real browser. Syntax checks and Django tests alone did not tell us whether mobile controls worked or whether browser preferences persisted. We also encountered an outdated JavaScript file being served locally, which required checking the actual browser response rather than changing otherwise correct application code.
