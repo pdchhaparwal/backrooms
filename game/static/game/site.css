@@ -204,3 +204,24 @@ body:has(.runs) .stage { place-items: start center; align-content: center; gap: 
 @media (prefers-reduced-motion: reduce) {
   .theme-a .hero h1, .vhs-rec, .theme-b .cursor, .radio.waiting #radio-text { animation: none; }
 }
+
+/* Keep the end screen readable on phones */
+@media (max-width: 600px), (pointer: coarse) {
+  #overlay-end {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    align-items: start;
+  }
+
+  #overlay-end > div {
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  #overlay-end .btn {
+    padding: 0.55rem 0.7rem;
+    margin: 0.5rem 0.15rem 0;
+    letter-spacing: 0.03em;
+  }
+}
