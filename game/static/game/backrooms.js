@@ -182,8 +182,11 @@
     if (el) el.classList.toggle('on', on);
   }
 
+
   window.addEventListener('keydown', (e) => {
+    if (e.target?.closest?.('input, button, select, textarea')) return;
     const action = KEYMAP[e.code];
+
     if (action || e.code === 'KeyR' || e.code === 'KeyM' || e.code === 'KeyH') e.preventDefault();
     lightKey(e.code, true);
     if (e.code === 'KeyR') { newRun(); return; }
@@ -240,6 +243,27 @@
     return moved;
   }
 
+  const reduceFlickerCheckbox = document.getElementById('reduce-flicker');
+
+  try {
+    reduceFlickerCheckbox.checked =
+      localStorage.getItem('backrooms-reduce-flicker') === 'true';
+  } catch (_) {
+    // Continue with the default setting if storage is unavailable.
+  }
+
+  reduceFlickerCheckbox.addEventListener('change', () => {
+    try {
+      localStorage.setItem(
+        'backrooms-reduce-flicker',
+        String(reduceFlickerCheckbox.checked)
+      );
+    } catch (_) {
+      // The setting still works for the current page.
+    }
+  });
+
+
   function update(dt) {
     attackT = Math.max(0, attackT - dt);
     touchT = Math.max(0, touchT - dt);
@@ -247,12 +271,18 @@
     ent.stunT = Math.max(0, ent.stunT - dt);
     if (msgT > 0 && (msgT -= dt) <= 0) ui.msg.textContent = '';
 
-    // fluorescent flicker
-    flickerT -= dt;
-    if (flickerT <= 0) {
-      flicker = Math.random() < 0.12 ? 0.55 + Math.random() * 0.25 : 1;
-      flickerT = flicker < 1 ? 0.05 + Math.random() * 0.08 : 0.3 + Math.random() * 1.2;
+
+    // Fluorescent flicker (optional for accessibility)
+    if (document.getElementById('reduce-flicker').checked) {
+      flicker = 1;
+    } else {
+      flickerT -= dt;
+      if (flickerT <= 0) {
+        flicker = Math.random() < 0.12 ? 0.55 + Math.random() * 0.25 : 1;
+        flickerT = flicker < 1 ? 0.05 + Math.random() * 0.08 : 0.3 + Math.random() * 1.2;
+      }
     }
+
 
     if (state !== 'running') return;
 
@@ -511,7 +541,10 @@
         const h = (0.95 * H) / tY, w = h * 0.55;
         const top = bottom - h, left = screenX - w / 2;
         const s = shade(tY);
-        const fade = ent.stunT > 0 ? 0.55 + 0.25 * Math.sin(ent.stunT * 40) : 1;  // stunned: it flickers
+        const fade = reduceFlickerCheckbox.checked
+          ? 1
+          : (ent.stunT > 0 ? 0.55 + 0.25 * Math.sin(ent.stunT * 40) : 1);
+
         for (let x = Math.max(0, Math.floor(left)); x < Math.min(W, Math.ceil(left + w)); x++) {
           if (tY >= zbuf[x]) continue;
           const u = (x - left) / w;
@@ -567,11 +600,39 @@
       audio = { ac, gain };
     } catch (_) { /* audio is optional */ }
   }
-  function toggleMute() {
-    muted = !muted;
+
+
+  const muteSoundCheckbox = document.getElementById('mute-sound');
+
+  function setMuted(value) {
+    muted = value;
+    muteSoundCheckbox.checked = muted;
     if (audio) audio.gain.gain.value = muted ? 0 : 0.03;
+
+    try {
+      localStorage.setItem('backrooms-muted', String(muted));
+    } catch (_) {
+      // Sound setting still works if storage is unavailable.
+    }
+  }
+
+  function toggleMute() {
+    setMuted(!muted);
     flash(muted ? 'muted' : 'sound on');
   }
+
+  muteSoundCheckbox.addEventListener('change', () => {
+    setMuted(muteSoundCheckbox.checked);
+  });
+
+  try {
+    if (localStorage.getItem('backrooms-muted') === 'true') {
+      setMuted(true);
+    }
+  } catch (_) {
+    // Keep sound on by default if storage is unavailable.
+  }
+
 
   // ---- loop ----
   reset();

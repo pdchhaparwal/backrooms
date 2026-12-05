@@ -183,3 +183,49 @@ class GameInBrowserTests(StaticLiveServerTestCase):
         self.page.wait_for_function("document.getElementById('radio-text').textContent.includes('left')")
         message = RadioMessage.objects.get()
         self.assertEqual((message.situation["exit_way"], message.source), ("left", "fallback"))
+
+
+    def test_accessibility_settings_persist_and_keyboard_work(self):
+        self.play(SEED)
+
+        flicker = self.page.locator("#reduce-flicker")
+        mute = self.page.locator("#mute-sound")
+
+        # Both settings should be off by default.
+        self.assertFalse(flicker.is_checked())
+        self.assertFalse(mute.is_checked())
+
+        # Enable both settings and check browser storage.
+        flicker.check()
+        mute.check()
+        self.assertEqual(
+            self.page.evaluate("localStorage.getItem('backrooms-reduce-flicker')"),
+            "true",
+        )
+        self.assertEqual(
+            self.page.evaluate("localStorage.getItem('backrooms-muted')"),
+            "true",
+        )
+
+        # Both settings should survive a refresh.
+        self.page.reload()
+        self.page.wait_for_function(
+            "window.__backrooms && window.__backrooms.state === 'ready'"
+        )
+        self.assertTrue(flicker.is_checked())
+        self.assertTrue(mute.is_checked())
+
+        # Space should toggle the focused checkbox, not start the game.
+        mute.focus()
+        self.page.keyboard.press("Space")
+        self.assertFalse(mute.is_checked())
+        self.assertEqual(self.game("B.state"), "ready")
+
+        # The M shortcut should still toggle mute and save the choice.
+        self.page.evaluate("document.activeElement.blur()")
+        self.page.keyboard.press("KeyM")
+        self.assertTrue(mute.is_checked())
+        self.assertEqual(
+            self.page.evaluate("localStorage.getItem('backrooms-muted')"),
+            "true",
+        )
