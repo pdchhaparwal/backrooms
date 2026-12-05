@@ -20,6 +20,7 @@ Each feature was developed on a separate branch, tested, submitted through a pul
 - **Fastest-escape leaderboard** ([#10](https://github.com/pdchhaparwal/backrooms/issues/10), [PR #30](https://github.com/pdchhaparwal/backrooms/pull/30)): Added a Top 10 leaderboard based on successful escape times. Each player appears once, with their fastest escape. After review it is also a **public page at `/leaderboard/`** (no login) with a **date** column, as #10 asks. Names are shown without the email part (`player1@example.com` → `player1`), so players' email addresses never appear.
 
 ## Testing
+I also ran the full test suite locally on December 5: all 94 tests passed. The AI radio fallback evaluation passed all 12 scenarios (100%, above the required 80% threshold). This evaluates the fallback rules, not the live OpenRouter model.
 
 The combined build on `main` passes **94 tests** in CI on Postgres. 11 of them are Playwright end-to-end tests in headless Chromium; they skip locally without Playwright and are required in CI.
 
