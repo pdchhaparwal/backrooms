@@ -134,3 +134,10 @@ class StatsTests(TestCase):
         data = self.client.get(f"{URL}/stats").json()
         self.assertEqual(data[variant], {"impressions": 1, "clicks": 1, "click_rate": 1.0})
         self.assertEqual(data["preferred"], variant)
+
+
+    def test_preferred_uses_unrounded_rates(self):
+        self._seed("kudos", 111, 50)
+        self._seed("thanks", 91, 41)
+        data = self.client.get(f"{URL}/stats").json()
+        self.assertEqual(data["preferred"], "thanks")
