@@ -12,6 +12,7 @@ urlpatterns = [
     path("accounts/signup/", game.signup, name="signup"),
     path("", game.home, name="home"),
     path("instructions/", game.instructions, name="instructions"),
+    path("leaderboard/", game.leaderboard, name="leaderboard"),
     path("play/", game.play, name="play"),
     path("runs/", game.save_run, name="save-run"),
     path("runs/started/", game.run_started, name="run-started"),

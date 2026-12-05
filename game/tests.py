@@ -432,3 +432,39 @@ class EntityChaseTests(TestCase):
             level = generate(seed)
             walls = [[c != "." for c in row] for row in level.rows]
             self.assertIn(level.entity, distances(walls, level.start), seed)
+
+
+class PublicLeaderboardTests(TestCase):
+    """#10: a public page with the top 10 escapes (name, time, date); never an email address."""
+
+    def setUp(self):
+        from .models import Run
+
+        User = get_user_model()
+        self.fast = User.objects.create_user("speedy@example.com", password="pw-12345678")
+        slow = User.objects.create_user("slowpoke", password="pw-12345678")
+        Run.objects.create(user=self.fast, outcome=Run.ESCAPED, seconds=7.25, distance=1)
+        Run.objects.create(user=slow, outcome=Run.ESCAPED, seconds=30, distance=1)
+        Run.objects.create(user=slow, outcome=Run.TIMEOUT, seconds=1, distance=1)
+
+    def test_public_without_login_with_dates_and_no_emails(self):
+        r = self.client.get("/leaderboard/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([run.user.username for run in r.context["leaderboard"]], ["speedy@example.com", "slowpoke"])
+        self.assertContains(r, "<th>Date</th>", html=False)
+        self.assertContains(r, "7.25s")
+        self.assertContains(r, "<td>speedy</td>", html=False)
+        self.assertNotContains(r, "@example.com")
+
+    def test_home_page_links_to_it_and_hides_emails(self):
+        self.client.force_login(self.fast)
+        r = self.client.get("/?v=a")
+        self.assertContains(r, 'href="/leaderboard/"')
+        self.assertContains(r, "<td>speedy</td>", html=False)
+
+    def test_player_name_filter(self):
+        from .templatetags.game_extras import player_name
+
+        self.assertEqual(player_name("player1@example.com"), "player1")
+        self.assertEqual(player_name("wanderer"), "wanderer")
+        self.assertEqual(player_name("@weird"), "wanderer")
