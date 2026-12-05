@@ -49,12 +49,19 @@ def home(request):
     """The 'Play Now' page."""
     v = variants.pick(request, "home")
     experiment.record_view(request, v)
+
     ctx = {
         **variants.context(v),
         "recent_runs": Run.objects.filter(user=request.user)[:5],
         "best_run": Run.best_for(request.user),
+        "leaderboard": Run.leaderboard(),
     }
     return render(request, f"game/home_{v}.html", ctx)
+
+
+def leaderboard(request):
+    """Public page (#10): the ten fastest escapes. No login needed."""
+    return render(request, "game/leaderboard.html", {"leaderboard": Run.leaderboard(), "theme": "theme-a"})
 
 
 @login_required

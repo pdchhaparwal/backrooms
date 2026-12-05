@@ -174,6 +174,46 @@ class RunTests(TestCase):
         self.assertContains(r, 'id="no-runs"')
         self.assertIsNone(r.context["best_run"])
 
+    def test_fastest_escape_leaderboard(self):
+        from .models import Run
+
+        # Alice escapes twice. Only her faster run should count.
+        Run.objects.create(user=self.alice, outcome=Run.ESCAPED, seconds=20, distance=1)
+        Run.objects.create(user=self.alice, outcome=Run.ESCAPED, seconds=8, distance=1)
+
+        # A failed run must not appear, even if it has a lower time.
+        Run.objects.create(user=self.alice, outcome=Run.CAUGHT, seconds=1, distance=1)
+
+        # Bob has the fastest successful escape.
+        Run.objects.create(user=self.bob, outcome=Run.ESCAPED, seconds=6, distance=1)
+
+        # Add ten more players to test the Top 10 limit.
+        User = get_user_model()
+        for i in range(10):
+            player = User.objects.create_user(f"runner{i}", password="pw-12345678")
+            Run.objects.create(
+                user=player, outcome=Run.ESCAPED,
+                seconds=10 + i, distance=1,
+            )
+
+        expected = ["bob", "alice"] + [f"runner{i}" for i in range(8)]
+
+        # Both homepage designs must display the same leaderboard.
+        for variant in ("a", "b"):
+            with self.subTest(variant=variant):
+                response = self.client.get(f"/?v={variant}")
+                leaderboard = list(response.context["leaderboard"])
+
+                self.assertEqual(len(leaderboard), 10)
+                self.assertEqual(
+                    [run.user.username for run in leaderboard], expected
+                )
+                self.assertEqual(
+                    [run.seconds for run in leaderboard[:2]], [6, 8]
+                )
+                self.assertContains(response, 'id="leaderboard"')
+
+
     def test_play_page_has_save_hook(self):
         self.assertContains(self.client.get("/play/"), 'data-save-url="/runs/"')
 
@@ -392,6 +432,42 @@ class EntityChaseTests(TestCase):
             level = generate(seed)
             walls = [[c != "." for c in row] for row in level.rows]
             self.assertIn(level.entity, distances(walls, level.start), seed)
+
+
+class PublicLeaderboardTests(TestCase):
+    """#10: a public page with the top 10 escapes (name, time, date); never an email address."""
+
+    def setUp(self):
+        from .models import Run
+
+        User = get_user_model()
+        self.fast = User.objects.create_user("speedy@example.com", password="pw-12345678")
+        slow = User.objects.create_user("slowpoke", password="pw-12345678")
+        Run.objects.create(user=self.fast, outcome=Run.ESCAPED, seconds=7.25, distance=1)
+        Run.objects.create(user=slow, outcome=Run.ESCAPED, seconds=30, distance=1)
+        Run.objects.create(user=slow, outcome=Run.TIMEOUT, seconds=1, distance=1)
+
+    def test_public_without_login_with_dates_and_no_emails(self):
+        r = self.client.get("/leaderboard/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([run.user.username for run in r.context["leaderboard"]], ["speedy@example.com", "slowpoke"])
+        self.assertContains(r, "<th>Date</th>", html=False)
+        self.assertContains(r, "7.25s")
+        self.assertContains(r, "<td>speedy</td>", html=False)
+        self.assertNotContains(r, "@example.com")
+
+    def test_home_page_links_to_it_and_hides_emails(self):
+        self.client.force_login(self.fast)
+        r = self.client.get("/?v=a")
+        self.assertContains(r, 'href="/leaderboard/"')
+        self.assertContains(r, "<td>speedy</td>", html=False)
+
+    def test_player_name_filter(self):
+        from .templatetags.game_extras import player_name
+
+        self.assertEqual(player_name("player1@example.com"), "player1")
+        self.assertEqual(player_name("wanderer"), "wanderer")
+        self.assertEqual(player_name("@weird"), "wanderer")
 
 
 class PlayerSettingsTests(TestCase):
