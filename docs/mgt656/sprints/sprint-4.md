@@ -39,7 +39,7 @@ Checked by hand on https://backrooms-staging.onrender.com after the merges:
 - At phone width the arrows, RADIO and ATTACK buttons fit without horizontal scrolling.
 - Everything from Sprints 1–3 still works: accounts, the maze, the exit, the chase, the radio, `/afcf5a1` and `/afcf5a1/stats`, `/experiment/` and `/healthz`.
 
-Production gets these changes when we run **Promote to production**.
+On December 10, the [promotion workflow](https://github.com/pdchhaparwal/backrooms/actions/runs/47572839619) was confirmed successful at baseline commit `f06df4a`; `main` and `production` matched. Live Render verification remains outstanding.
 
 ## Working with our AI agent
 
@@ -51,8 +51,12 @@ Production gets these changes when we run **Promote to production**.
 
 ## Backlog changes and remaining work
 
-- Promote to production and check the three features there.
+- Baseline production promotion is complete; verify the three features on the live service and promote any reviewed closeout changes before the official A/B window.
 - Before the A/B bot run, delete our own test impressions and clicks (and test escapes) on production.
 - Confirm the AI radio's real-model evaluation results and document the scorecard.
 - Complete any outstanding Sprint 4 A/B testing and deployment requirements.
-- Prepare the final project retrospective and submission.
+- Hand off final project retrospective and submission to the team after Sprint 4.
+
+### Closeout hardening
+
+A follow-up change reads both A/B variants' impression and click counts in a single database query, avoiding inconsistent snapshots from separate count queries during concurrent visits. Added a regression test for exact counts and one-query aggregation. Review and CI are required before merging or promoting this change.
