@@ -7,11 +7,12 @@ Find the door marked **EXIT** before the entity catches you or the tape runs out
 | | |
 |---|---|
 | **Staging app** | https://backrooms-staging.onrender.com |
+| **Production app** | https://backrooms-production.onrender.com |
 | **A/B test page** | https://backrooms-staging.onrender.com/afcf5a1 |
 | **A/B stats (JSON)** | https://backrooms-staging.onrender.com/afcf5a1/stats |
 | **Project board** | https://github.com/users/pdchhaparwal/projects/2 |
 | **Backlog** | [Issues labeled `user story`](https://github.com/pdchhaparwal/backrooms/issues?q=label%3A%22user+story%22) |
-| **Sprint reports** | [`docs/mgt656/sprints/`](docs/mgt656/sprints/) (latest: [Sprint 3](docs/mgt656/sprints/sprint-3.md)) |
+| **Sprint reports** | [`docs/mgt656/sprints/`](docs/mgt656/sprints/) (latest: [Sprint 4](docs/mgt656/sprints/sprint-4.md)) |
 
 > **Heads-up:** staging runs on Render's free tier, which sleeps after ~15 minutes of inactivity. The first request after a nap can take **up to ~50 seconds**. After that it's fast.
 
@@ -65,6 +66,8 @@ You start somewhere in Level 0. Somewhere else is a door marked **EXIT**, with a
 | `R` | New run (a new layout; on a replay link, the same layout again) |
 | `M` | Mute / unmute the fluorescent hum |
 | `H` | Ask **the radio** (AI survival assistant) for a hint |
+
+On phones, the on-screen arrows, ATTACK and RADIO controls provide the same gameplay actions. Reduced flicker and mute preferences are saved per account. The public `/leaderboard/` lists the ten fastest successful escapes.
 
 - **A new maze every run.** The server generates each layout from a seed ([`game/levelgen.py`](game/levelgen.py)); every open tile is reachable, and the exit is set far from the start. The end screen shows the layout number: **replay this layout** opens `/play/?seed=N`.
 - **The entity hunts you.** It follows the shortest path around walls to you (a breadth-first search over the maze) and walks straight at you when nothing is in the way. It is slower than you, so you can outrun it, but not stand still.
@@ -180,7 +183,7 @@ backrooms/
 │   ├── technical.md         technical-challenge items + testing strategy
 │   └── sprints/             one report per sprint
 ├── scripts/create_backlog.sh   creates the user-story issues via GitHub's API
-├── .github/workflows/       CI (tests on Postgres) + Promote to production
+├── .github/workflows/       CI (lint and tests on Postgres) + Promote to production
 ├── render.yaml              Render blueprint (staging + production)
 ├── requirements.txt
 └── manage.py
