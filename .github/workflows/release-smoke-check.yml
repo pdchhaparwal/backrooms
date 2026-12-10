@@ -1,0 +1,55 @@
+name: Read-only release smoke check
+on:
+  push:
+    branches: [release-smoke-check]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check deployed services without creating experiment impressions
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import urllib.request
+          import time
+
+          failures = []
+          for env in ("staging", "production"):
+              base = f"https://backrooms-{env}.onrender.com"
+              checks = [("/healthz", "health"), ("/leaderboard/", "html"),
+                        ("/accounts/login/", "html"), ("/afcf5a1/stats", "stats")]
+              for path, kind in checks:
+                  try:
+                      req = urllib.request.Request(base + path, headers={"User-Agent": "Backrooms-release-smoke/1.0"})
+                      with urllib.request.urlopen(req, timeout=75) as response:
+                          body = response.read(200000).decode("utf-8")
+                          assert response.status == 200
+                          if kind == "health":
+                              assert body.strip() == "ok"
+                              assert response.headers.get("X-App-Env") == env
+                              detail = "database reachable; correct environment header"
+                          elif kind == "stats":
+                              data = json.loads(body)
+                              rates = {}
+                              for variant in ("kudos", "thanks"):
+                                  row = data[variant]
+                                  i, c = row["impressions"], row["clicks"]
+                                  assert isinstance(i, int) and isinstance(c, int) and 0 <= c <= i
+                                  rates[variant] = c / i if i else 0
+                              assert data["preferred"] == ("thanks" if rates["thanks"] > rates["kudos"] else "kudos")
+                              detail = f"valid counts and winner; impressions: kudos={data['kudos']['impressions']}, thanks={data['thanks']['impressions']}"
+                          else:
+                              assert "text/html" in response.headers.get("Content-Type", "")
+                              assert "backrooms" in body.lower()
+                              detail = "HTML response"
+                          print(f"PASS {env} {path}: {detail}", flush=True)
+                  except Exception as exc:
+                      failures.append(f"{env} {path}: {exc}")
+                      print(f"FAIL {failures[-1]}", flush=True)
+          if failures:
+              raise SystemExit(1)
+          PY
