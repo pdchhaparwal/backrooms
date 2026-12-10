@@ -22,7 +22,7 @@ Each feature was developed on a separate branch, tested, submitted through a pul
 ## Testing
 I also ran the full test suite locally on December 5: all 94 tests passed. The AI radio fallback evaluation passed all 12 scenarios (100%, above the required 80% threshold). This evaluates the fallback rules, not the live OpenRouter model.
 
-The combined build on `main` passes **94 tests** in CI on Postgres. 11 of them are Playwright end-to-end tests in headless Chromium; they skip locally without Playwright and are required in CI.
+The initial Sprint 4 build passed 94 tests on Postgres. After [PR #34](https://github.com/pdchhaparwal/backrooms/pull/34), [post-merge CI](https://github.com/pdchhaparwal/backrooms/actions/runs/48633265323) ran **95 tests successfully**, including the new A/B aggregation regression. The 11 Playwright end-to-end tests use headless Chromium; they skip locally without Playwright and are required in CI.
 
 - Mobile controls: movement, stopping on release, attacking, the RADIO button, and no horizontal scroll at 390 px.
 - Accessibility: settings saved per account and restored in a second browser; Space toggles a focused checkbox without starting the game; **W still works with a checkbox focused** (regression test for the freeze); the OS reduced-motion default; M still toggles mute.
@@ -59,4 +59,4 @@ On December 10, the [promotion workflow](https://github.com/pdchhaparwal/backroo
 
 ### Closeout hardening
 
-A follow-up change reads both A/B variants' impression and click counts in a single database query, avoiding inconsistent snapshots from separate count queries during concurrent visits. Added a regression test for exact counts and one-query aggregation. Review and CI are required before merging or promoting this change.
+A follow-up change reads both A/B variants' impression and click counts in a single database query, avoiding inconsistent snapshots from separate count queries during concurrent visits. Added a regression test for exact counts and one-query aggregation. PR #34 is merged and post-merge CI passed. The closeout adds a focused lint check to the existing CI workflow; verify its result before merging this follow-up. Live deployment and experiment preparation remain outstanding.
