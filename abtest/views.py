@@ -10,6 +10,7 @@ import uuid
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
@@ -60,10 +61,18 @@ def click(request):
 
 
 def _summary():
+    # One SQL statement gives both variants and counts a consistent snapshot,
+    # even when visitors are arriving and clicking concurrently.
+    counts = {
+        row["variant"]: row
+        for row in Impression.objects.values("variant").annotate(
+            impressions=Count("pk"), clicks=Count("click")
+        )
+    }
     data = {}
     for v in VARIANTS:
-        impressions = Impression.objects.filter(variant=v).count()
-        clicks = Click.objects.filter(impression__variant=v).count()
+        impressions = counts.get(v, {}).get("impressions", 0)
+        clicks = counts.get(v, {}).get("clicks", 0)
         data[v] = {
             "impressions": impressions,
             "clicks": clicks,

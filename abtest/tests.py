@@ -141,3 +141,13 @@ class StatsTests(TestCase):
         self._seed("thanks", 91, 41)
         data = self.client.get(f"{URL}/stats").json()
         self.assertEqual(data["preferred"], "thanks")
+
+    def test_summary_reads_both_variants_in_one_query(self):
+        from .views import _summary
+
+        self._seed("kudos", 3, 2)
+        self._seed("thanks", 2, 1)
+        with self.assertNumQueries(1):
+            data = _summary()
+        self.assertEqual(data["kudos"], {"impressions": 3, "clicks": 2, "click_rate": 0.6667})
+        self.assertEqual(data["thanks"], {"impressions": 2, "clicks": 1, "click_rate": 0.5})

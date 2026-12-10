@@ -1,6 +1,6 @@
 # Technical challenge and testing strategy
 
-Work in progress. Updated each sprint.
+Sprint 4 closeout: implementation and testing strategy. Deployment and live-model verification are tracked explicitly below.
 
 ## Technical-challenge items
 
@@ -15,13 +15,13 @@ Work in progress. Updated each sprint.
 - **Files:** `assistant/llm.py`, `assistant/forms.py`, `assistant/views.py`, `assistant/models.py`, `assistant/evals.py`, `assistant/management/commands/radio_eval.py`, `game/static/game/backrooms.js` (`askRadio`, `exitClues`). PRs [#16](https://github.com/pdchhaparwal/backrooms/pull/16), [#21](https://github.com/pdchhaparwal/backrooms/pull/21)
 - **See it:** play, press `H` (turn around and press it again: the clue follows); finish a run and read the journal on the end screen; admin → *Radio messages*; `python manage.py radio_eval --rules`.
 
-### 3. Seeded procedural levels with guarantees (proposed item)
+### 3. Seeded procedural levels with guarantees
 - **What:** every run is a new 32×32 maze, generated on the server from a seed: partition walls with doorways, then pillars. Doorways are punched until the start reaches every room. One exit is placed next to the tiles furthest from the start, and the entity starts a fair walk away. The same seed always gives the same maze, so any saved run can be replayed. In the browser, the entity hunts the player with a breadth-first search over the same grid, and the radio's exit clues follow the route along the hallways, not a straight line through walls.
 - **Files:** `game/levelgen.py`, `game/views.py` (`play`), `game/models.py` (`Run.seed`, `Run.outcome`), `game/static/game/backrooms.js` (`chaseTarget`, `exitClues`). PRs [#18](https://github.com/pdchhaparwal/backrooms/pull/18), [#19](https://github.com/pdchhaparwal/backrooms/pull/19), [#20](https://github.com/pdchhaparwal/backrooms/pull/20)
 - **See it:** play twice (two different mazes); on the end screen, "replay this layout" (`/play/?seed=N`); Play Now → *Your runs* links each run's layout.
 - **Failure handling:** a missing, junk or out-of-range `?seed=` gets a fresh random maze; runs from before seeds existed show "—"; a client that sends no seed or outcome still saves (as a timeout).
 
-### 4. (candidate) Measured experiment on the Play Now page
+### Additional implemented feature: measured experiment on the Play Now page
 - **What:** each session's first Play Now design is recorded once, and its first run started counts as a conversion. Staff see the conversion rate per design at `/experiment/`.
 - **Files:** `game/experiment.py`, `game/models.py` (`PlayNowView`, `PlayNowStart`)
 
@@ -52,3 +52,10 @@ Sprint 4 added three gameplay improvements and an A/B test fix. Each change was 
 After review fixes (the keyboard-focus regression, per-account settings via `POST /settings/`, the OS reduced-motion default, the public `/leaderboard/` page with dates and no email addresses), the combined build on `main` passes 94 tests in CI, 11 of them Playwright end-to-end tests. All three features were checked by hand on staging.
 
 The Sprint 4 work reinforced why we test in a real browser. Syntax checks and Django tests alone did not tell us whether mobile controls worked or whether browser preferences persisted. We also encountered an outdated JavaScript file being served locally, which required checking the actual browser response rather than changing otherwise correct application code.
+
+## Final release evidence and outstanding verification
+
+- At baseline commit `f06df4a`, the [CI workflow](https://github.com/pdchhaparwal/backrooms/actions/runs/47572550358) and [production promotion workflow](https://github.com/pdchhaparwal/backrooms/actions/runs/47572839619) succeeded; `main` and `production` were identical when checked on December 10. This does not prove the Render deployment is healthy.
+- The recorded fallback evaluation is 12/12. The real-model score has not been verified; run `python manage.py radio_eval` with the authorised key and record the model, score, date and failures. Do not include credentials.
+- Closeout hardening: aggregate A/B impressions and clicks in a single database query so the stats response uses one consistent snapshot during concurrent traffic. Regression test checks counts and query count; CI must pass before release.
+- Verify the live production application and grader accounts, and remove only known team-generated test experiment data before the announced official A/B window. Keep production unchanged during that window.
